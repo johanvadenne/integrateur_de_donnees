@@ -1,0 +1,3 @@
+{"node_id":"file_read_mrnseco3","ts":1784223180098,"type":"node_started"}
+{"error":"chemin refusé (hors du répertoire de données) : C:\\Users\\johan\\Desktop\\DEV\\integrateur_de_donnees\\zone_test\\source\\fruits.csv","node_id":"file_read_mrnseco3","pipeline_stopped":true,"ts":1784223180098,"type":"node_failed"}
+{"error":"chemin refusé (hors du répertoire de données) : C:\\Users\\johan\\Desktop\\DEV\\integrateur_de_donnees\\zone_test\\source\\fruits.csv","failed_node_id":"file_read_mrnseco3","ts":1784223180098,"type":"pipeline_failed"}

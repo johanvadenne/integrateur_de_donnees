@@ -1,0 +1,20 @@
+# Runtime JavaScript invité (T-056) : compilé en wasm32-wasip1, exécuté
+# dans la sandbox Wasmtime du moteur. Ne fait PAS partie du workspace engine :
+# build séparé (voir README).
+[package]
+name = "js-runtime"
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-only"
+
+[workspace]
+
+[dependencies]
+boa_engine = "0.20"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true

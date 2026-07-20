@@ -1,0 +1,52 @@
+[package]
+name = "integrateur-engine"
+version = "0.1.0"
+edition = "2021"
+description = "Moteur d'exécution WASM de l'intégrateur de données (Wasmtime + gRPC)"
+license = "AGPL-3.0-only"
+
+[dependencies]
+tokio = { version = "1", features = ["full"] }
+tokio-stream = "0.1"
+tonic = "0.12"
+prost = "0.13"
+wasmtime = "46"
+wasmtime-wasi = "46"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+regex = "1"
+csv = "1"
+quick-xml = "0.38"
+scraper = "0.24"
+serde_yaml = "0.9"
+toml = "0.9"
+calamine = { version = "0.31", features = ["dates"] }
+rust_xlsxwriter = "0.89"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+tokio-postgres = "0.7"
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls", "any", "sqlite", "mysql"] }
+mongodb = "3"
+redis = { version = "0.27", features = ["tokio-comp"] }
+tiberius = { version = "0.12", default-features = false, features = ["tds73", "chrono", "rustls"] }
+futures-util = "0.3"
+suppaftp = "6"
+chrono = "0.4"
+russh = "0.45"
+russh-sftp = "2"
+async-trait = "0.1"
+imap = "2"
+native-tls = "0.2"
+base64 = "0.22"
+tokio-util = "0.7"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+thiserror = "2"
+anyhow = "1"
+
+[build-dependencies]
+tonic-build = "0.12"
+protoc-bin-vendored = "3"
+
+[profile.release]
+lto = "thin"
+strip = true

@@ -1,0 +1,5 @@
+{"node_id":"pg","ts":1784491423497,"type":"node_started"}
+{"bytes_out":44,"duration_ms":74,"node_id":"pg","rows_out":2,"ts":1784491423571,"type":"node_completed"}
+{"columns":["nom","age"],"node_id":"pg","rows":[{"age":36,"nom":"Ada"},{"age":12,"nom":"Tim"}],"ts":1784491423572,"type":"data_preview"}
+{"checkpoint_id":"4b5872b3-e642-4022-b79e-e1b9a423091b-1","node_id":"pg","ts":1784491423573,"type":"checkpoint"}
+{"bytes_processed":44,"duration_ms":75,"rows_processed":2,"ts":1784491423573,"type":"pipeline_completed"}

@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: integrateur
+          POSTGRES_PASSWORD: integrateur
+          POSTGRES_DB: integrateur_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U integrateur"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgresql://integrateur:integrateur@localhost:5432/integrateur_test
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Vérifier la synchronisation du proto avec integrateur-engine
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/integrateur-engine
+          path: .engine-proto-check
+          sparse-checkout: proto
+      - run: diff proto/engine.proto .engine-proto-check/proto/engine.proto
+
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test
+
+  docker:
+    runs-on: ubuntu-latest
+    needs: check
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build de l'image Docker
+        run: docker build -t integrateur-api:${{ github.sha }} .
+      # Push vers un registry : à activer quand le registry sera choisi (GHCR)

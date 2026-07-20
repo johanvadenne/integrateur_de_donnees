@@ -1,0 +1,6 @@
+/target
+guests/*/target
+/assets/*.wasm
+.env
+/data
+*.pdb

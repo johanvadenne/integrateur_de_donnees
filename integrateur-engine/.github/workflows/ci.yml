@@ -1,0 +1,63 @@
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: integrateur
+          POSTGRES_PASSWORD: integrateur
+          POSTGRES_DB: engine_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U integrateur"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      TEST_PG_URL: postgresql://integrateur:integrateur@localhost:5432/engine_test
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+          targets: wasm32-wasip1
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            guests/js
+            guests/py
+
+      - name: Build des runtimes de scripts invités (Boa + RustPython → WASM)
+        run: |
+          cargo build --release --target wasm32-wasip1 --manifest-path guests/js/Cargo.toml
+          cargo build --release --target wasm32-wasip1 --manifest-path guests/py/Cargo.toml
+          cargo build --release --target wasm32-wasip1 --manifest-path guests/plugin-example/Cargo.toml
+          mkdir -p assets
+          cp guests/js/target/wasm32-wasip1/release/js-runtime.wasm assets/js_runtime.wasm
+          cp guests/py/target/wasm32-wasip1/release/py-runtime.wasm assets/py_runtime.wasm
+
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test
+
+  docker:
+    runs-on: ubuntu-latest
+    needs: check
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build de l'image Docker
+        run: docker build -t integrateur-engine:${{ github.sha }} .
+      # Push vers un registry : à activer quand le registry sera choisi (GHCR)

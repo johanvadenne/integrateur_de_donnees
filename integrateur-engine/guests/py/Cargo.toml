@@ -1,0 +1,23 @@
+# Runtime Python invité (T-057) : RustPython compilé en wasm32-wasip1,
+# exécuté dans la sandbox Wasmtime du moteur. Build séparé (voir README engine).
+[package]
+name = "py-runtime"
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-only"
+
+[workspace]
+
+[dependencies]
+# Versions git : la 0.4.0 publiée ne compile plus vers wasm32-wasip1
+# (constante libc retirée). À re-pinner sur la prochaine release crates.io.
+rustpython-vm = { git = "https://github.com/RustPython/RustPython.git", default-features = false, features = ["compiler", "encodings"] }
+rustpython-stdlib = { git = "https://github.com/RustPython/RustPython.git", default-features = false }
+rustpython-pylib = { git = "https://github.com/RustPython/RustPython.git", features = ["freeze-stdlib"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true

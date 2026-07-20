@@ -1,0 +1,8 @@
+﻿cargo :    Compiling py-runtime v0.1.0 (C:\Users\johan\Desktop\DEV\integrateur_de_donnees\integrateur-engine\guests\py)
+Au caractère Ligne:1 : 94
++ ... \guests\py; cargo build --release --target wasm32-wasip1 2>&1 | Out-F ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling py...gine\guests\py):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `release` profile [optimized] target(s) in 1m 04s

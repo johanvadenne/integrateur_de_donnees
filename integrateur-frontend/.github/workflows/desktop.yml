@@ -1,0 +1,56 @@
+# Packaging de l'application desktop Tauri (T-148).
+# Déclenché par tag `desktop-v*` ou manuellement ; binaires attachés à la release.
+name: Desktop
+
+on:
+  push:
+    tags: ['desktop-v*']
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows-latest # NSIS .exe
+          - platform: macos-latest # .dmg / .app (aarch64)
+            args: --target aarch64-apple-darwin
+          - platform: ubuntu-24.04 # .deb + AppImage
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin' || '' }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Dépendances système (Linux)
+        if: matrix.platform == 'ubuntu-24.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev \
+            librsvg2-dev patchelf
+
+      - run: npm ci --no-audit --no-fund
+
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          # Sur tag : crée une release GitHub et y attache les binaires
+          tagName: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || '' }}
+          releaseName: 'Intégrateur desktop ${{ github.ref_name }}'
+          releaseDraft: true
+          args: ${{ matrix.args }}
+      # Signature Windows / notarisation macOS : à configurer avec les
+      # certificats (secrets TAURI_SIGNING_*) — documenté en T-148.

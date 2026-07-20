@@ -1,0 +1,292 @@
+// Contrat gRPC entre integrateur-api (client) et integrateur-engine (serveur).
+// Source canonique : integrateur-engine/proto/engine.proto
+// La copie dans integrateur-api/proto/ doit rester identique (synchronisée en CI — T-009).
+syntax = "proto3";
+
+package integrateur.engine.v1;
+
+// ---------------------------------------------------------------------------
+// Service principal du moteur d'exécution WASM
+// ---------------------------------------------------------------------------
+service EngineService {
+  // Soumettre un pipeline pour exécution (flux d'événements en retour)
+  rpc ExecutePipeline(ExecuteRequest) returns (stream ExecutionEvent);
+
+  // Exécuter en mode debug pas-à-pas (flux bi-directionnel)
+  rpc DebugPipeline(stream DebugCommand) returns (stream DebugEvent);
+
+  // Compiler un pipeline en AOT (mode production)
+  rpc CompilePipeline(CompileRequest) returns (CompileResponse);
+
+  // Vérifier la santé du moteur
+  rpc HealthCheck(Empty) returns (HealthResponse);
+
+  // Annuler une exécution en cours
+  rpc CancelExecution(CancelRequest) returns (CancelResponse);
+
+  // Tester une connexion (bouton « Tester » de l'admin) : vérification
+  // légère de joignabilité + authentification, sans lire de données.
+  rpc TestConnection(TestConnectionRequest) returns (TestConnectionResponse);
+
+  // Sonder un trigger connecteur (connector_watch) : détecte les nouveaux
+  // éléments (fichiers, mails, messages) apparus depuis le curseur donné.
+  rpc PollTrigger(PollTriggerRequest) returns (PollTriggerResponse);
+
+  // Introspecter une connexion : lister tables, vues, procédures et colonnes
+  // pour préconfigurer un nœud (détection automatique du schéma).
+  rpc IntrospectConnection(IntrospectRequest) returns (IntrospectResponse);
+}
+
+message Empty {}
+
+// ---------------------------------------------------------------------------
+// Test de connexion
+// ---------------------------------------------------------------------------
+message TestConnectionRequest {
+  string connector_type = 1;
+  // JSON résolu { "config": {…}, "credentials": {…} } — même forme que les
+  // valeurs de ExecuteRequest.connections (credentials déchiffrés par l'API).
+  string connection_json = 2;
+}
+
+message TestConnectionResponse {
+  bool ok = 1;
+  string message = 2;      // détail succès ou cause de l'échec (lisible)
+  int64 duration_ms = 3;
+}
+
+// ---------------------------------------------------------------------------
+// Triggers connecteurs (polling avec curseur)
+// ---------------------------------------------------------------------------
+message PollTriggerRequest {
+  // ftp | sftp | imap | gmail | google_drive | telegram | discord
+  string source = 1;
+  // JSON résolu { "config": {…}, "credentials": {…} } de la connexion
+  // (credentials déchiffrés — et jeton OAuth rafraîchi — par l'API).
+  string connection_json = 2;
+  // Config du trigger (path/pattern, mailbox, channel_id, …).
+  string config_json = 3;
+  // Curseur opaque renvoyé par le poll précédent. Vide = premier poll :
+  // le moteur initialise le curseur SANS émettre d'éléments (pas de
+  // déclenchement rétroactif).
+  string cursor = 4;
+}
+
+message PollTriggerResponse {
+  bool ok = 1;
+  string message = 2;     // cause de l'échec si !ok
+  string cursor = 3;      // nouveau curseur à persister
+  string items_json = 4;  // tableau JSON des nouveaux éléments ([] si aucun)
+}
+
+// ---------------------------------------------------------------------------
+// Introspection de schéma
+// ---------------------------------------------------------------------------
+message IntrospectRequest {
+  string connector_type = 1;
+  // JSON résolu { "config": {…}, "credentials": {…} } de la connexion.
+  string connection_json = 2;
+}
+
+message IntrospectResponse {
+  bool ok = 1;
+  string message = 2;      // cause de l'échec si !ok (ex. type non pris en charge)
+  // JSON { tables:[{name,columns:[{name,type,nullable}]}], views:[…], procedures:[{name}] }
+  string schema_json = 3;
+}
+
+// ---------------------------------------------------------------------------
+// Exécution
+// ---------------------------------------------------------------------------
+message ExecuteRequest {
+  string execution_id = 1;           // ID généré par l'API
+  string template_id = 2;
+  string template_version = 3;
+  string template_json = 4;          // Contenu du template (jsonb sérialisé)
+  ExecutionMode mode = 5;
+  map<string, string> variables = 6; // Overrides des variables de template
+  ResourceLimits limits = 7;         // Limites résolues par la hiérarchie de config
+  // Connexions du workspace référencées par les nœuds (connection_id →
+  // JSON résolu { connector_type, config, credentials }). Les credentials
+  // sont déchiffrés par l'API ; le canal API↔moteur est interne (mTLS en prod).
+  map<string, string> connections = 8;
+  // Plugins WASM référencés par les nœuds plugin/<nom> (nom → chemin du
+  // module relatif à DATA_DIR, volume partagé API/moteur). Validés et
+  // installés par l'API (T-069) ; exécutés sandboxés par le moteur (T-070).
+  map<string, string> plugins = 9;
+  // Reprise (T-073) : si true, repart du dernier checkpoint de cette
+  // execution_id (fichier DATA_DIR/checkpoints/) au lieu de tout rejouer.
+  bool resume = 10;
+  // Sous-pipelines (T-048) : contenu des templates référencés par les nœuds
+  // pipeline/call (template_id → template_json), résolus par l'API.
+  map<string, string> sub_templates = 11;
+  // Exécution partielle (« exécuter ce nœud ») : si renseigné, le graphe est
+  // réduit aux ancêtres du nœud cible + le nœud lui-même, et l'entrée reçue
+  // par la cible est émise en DataPreview sous l'id `<node_id>::input`.
+  string target_node_id = 12;
+  // Si renseigné (tableau JSON de lignes), SEUL le nœud cible s'exécute,
+  // alimenté par ces lignes (jeu de données personnalisé ou mémorisé).
+  string target_input_json = 13;
+}
+
+enum ExecutionMode {
+  EXECUTION_MODE_UNSPECIFIED = 0;
+  EXECUTION_MODE_DEV_JIT = 1;   // Compilation à la volée
+  EXECUTION_MODE_PROD_AOT = 2;  // Artefact précompilé
+}
+
+message ResourceLimits {
+  uint64 max_memory_mb = 1;
+  uint64 max_execution_time_s = 2;
+  uint32 max_parallel_branches = 3;
+  bool checkpoint_enabled = 4;
+}
+
+message ExecutionEvent {
+  string execution_id = 1;
+  int64 timestamp_ms = 2;
+  oneof event {
+    NodeStarted node_started = 3;
+    NodeCompleted node_completed = 4;
+    NodeFailed node_failed = 5;
+    LogEntry log_entry = 6;
+    PipelineCompleted completed = 7;
+    PipelineFailed failed = 8;
+    CheckpointSaved checkpoint = 9;
+    DataPreview data_preview = 10;
+  }
+}
+
+message NodeStarted {
+  string node_id = 1;
+}
+
+message NodeCompleted {
+  string node_id = 1;
+  uint64 duration_ms = 2;
+  uint64 rows_out = 3;
+  uint64 bytes_out = 4;
+}
+
+message NodeFailed {
+  string node_id = 1;
+  string error_message = 2;
+  bool pipeline_stopped = 3; // selon on_error (stop/continue)
+}
+
+message LogEntry {
+  string node_id = 1;
+  LogLevel level = 2;
+  string message = 3;
+}
+
+enum LogLevel {
+  LOG_LEVEL_UNSPECIFIED = 0;
+  LOG_LEVEL_ERROR = 1;
+  LOG_LEVEL_WARN = 2;
+  LOG_LEVEL_INFO = 3;
+  LOG_LEVEL_DEBUG = 4;
+  LOG_LEVEL_TRACE = 5;
+}
+
+message PipelineCompleted {
+  uint64 duration_ms = 1;
+  uint64 rows_processed = 2;
+  uint64 bytes_processed = 3;
+}
+
+message PipelineFailed {
+  string error_message = 1;
+  string failed_node_id = 2;
+}
+
+message CheckpointSaved {
+  string checkpoint_id = 1;
+  string node_id = 2;
+}
+
+message DataPreview {
+  string node_id = 1;
+  string rows_json = 2;  // Lignes sérialisées en JSON (limitées par data_preview_max_rows)
+  string schema_json = 3;
+}
+
+// ---------------------------------------------------------------------------
+// Debug pas-à-pas
+// ---------------------------------------------------------------------------
+message DebugCommand {
+  string execution_id = 1;
+  oneof command {
+    DebugStart start = 2;      // Premier message : démarre la session
+    DebugContinue continue = 3; // Play — jusqu'au prochain breakpoint
+    DebugStep step = 4;         // Exécute le nœud suivant
+    DebugStop stop = 5;
+  }
+}
+
+message DebugStart {
+  ExecuteRequest request = 1;
+  repeated string breakpoint_node_ids = 2;
+  repeated string watch_variables = 3;
+}
+
+message DebugContinue {}
+message DebugStep {}
+message DebugStop {}
+
+message DebugEvent {
+  string execution_id = 1;
+  int64 timestamp_ms = 2;
+  oneof event {
+    BreakpointHit breakpoint_hit = 3;
+    DebugDataAvailable data_available = 4;
+    ExecutionEvent execution_event = 5; // Événements standard relayés
+  }
+}
+
+message BreakpointHit {
+  string node_id = 1;
+}
+
+message DebugDataAvailable {
+  string node_id = 1;
+  string input_json = 2;
+  string output_json = 3;
+  map<string, string> watched_variables = 4;
+}
+
+// ---------------------------------------------------------------------------
+// Compilation AOT
+// ---------------------------------------------------------------------------
+message CompileRequest {
+  string template_id = 1;
+  string template_version = 2;
+  string template_json = 3;
+}
+
+message CompileResponse {
+  bool success = 1;
+  string artifact_path = 2;   // Chemin sous /data/artifacts/
+  string hash_sha256 = 3;
+  string compiler_version = 4;
+  string error_message = 5;
+}
+
+// ---------------------------------------------------------------------------
+// Santé / annulation
+// ---------------------------------------------------------------------------
+message HealthResponse {
+  bool healthy = 1;
+  string engine_version = 2;
+  string wasmtime_version = 3;
+  uint32 running_executions = 4;
+}
+
+message CancelRequest {
+  string execution_id = 1;
+}
+
+message CancelResponse {
+  bool cancelled = 1;
+  string message = 2;
+}
