@@ -228,6 +228,12 @@ L'utilisateur a validé un premier lot à instruire en priorité :
 3. **EDI** — cf. [Famille 12](#famille-12--pistes-agro-industrielles--supply-chain-contexte-métier). Retenu (chantier à cadrer : un format/partenaire pilote d'abord).
 4. **Comparateur de sources (réconciliation)** — *nouvelle idée*, développée ci-dessous.
 5. **Générateur d'exécutable téléchargeable** — *nouvelle idée*, développée ci-dessous.
+6. **Portail API / hub développeur** (snippets multi-langages) — développé en « Troisième vague ».
+7. **Rejeu d'appel webhook entrant** — développé en « Troisième vague ».
+8. **Endpoint de données en lecture (GET)** — développé en « Troisième vague ».
+9. **Générateur de documentation de pipeline** — développé en « Troisième vague ».
+10. **Commentaires sur pipeline et sur nœud** — *nouvelle idée*, développée en « Quatrième vague ».
+11. **Reprise sur erreur : corriger le nœud fautif et relancer** — *nouvelle idée*, développée en « Quatrième vague » (socle du Pari B).
 
 ---
 
@@ -310,3 +316,138 @@ viser **P4 (WASM)** pour la portabilité, garder **P5** comme vitrine.
 > Note transverse : ces deux outils **se renforcent** — on peut générer un exécutable dont le seul
 > rôle est de **réconcilier deux sources** en autonomie sur un site distant, puis remonter le
 > rapport. Réconciliation + portabilité = un usage « contrôle de terrain » très concret.
+
+---
+
+# Troisième vague — hub développeur & diffusion
+
+## ⭐ Idée utilisateur — Portail API / hub développeur
+
+**Idée** : une page qui **recense tous les templates accessibles via API** et fournit, pour chacun,
+le **code prêt à copier** qui fait l'appel (Python, cURL/cmd, PowerShell, JavaScript, etc.).
+
+C'est le prolongement naturel de la publication webhook (`ApiPublishModal` montre déjà un `curl`) :
+on le généralise en **véritable hub**. Pour chaque pipeline publié :
+- URL de l'endpoint, méthode, **authentification** (`X-Webhook-Secret`) ;
+- **snippets multi-langages** générés automatiquement : Python (`requests`), **cURL/cmd**,
+  **PowerShell** (`Invoke-RestMethod`), JavaScript (`fetch`), Node, PHP, C#… ;
+- le **schéma d'entrée** (les champs `{{var.*}}` deviennent le corps de la requête) + exemple ;
+- bouton **copier** par langage.
+
+**Pour aller plus loin (même page)** :
+- **Bac à sable « Tester »** : envoyer une requête réelle depuis l'UI et voir la réponse.
+- **Export OpenAPI/Swagger** + **collection Postman/Insomnia** de toutes les API de l'organisation.
+- **Gestion des clés API par utilisateur** (rotation, révocation) — plus propre qu'un secret unique.
+- **Journal des appels** (qui, quand, latence, statut) et **quotas/limite de débit par clé**.
+
+**Pourquoi ça colle** : la notion « publié » est déjà calculée, les webhooks existent, les variables
+sont déjà exposées. C'est surtout de la **génération de snippets + une belle page**. Effet « pro »
+immédiat, très « ha pas mal » pour quiconque doit intégrer l'API.
+
+**Verdict : ⭐ Fort.** Recoupe l'**API synchrone** ([doc 06 §2.6](06-fonctionnalites-evolution.md)) :
+un hub prend tout son sens quand l'endpoint **renvoie** aussi les données transformées.
+
+## Autres idées de cette vague
+
+### Cluster « API / intégration »
+| Outil | Ce que ça fait | Verdict |
+|---|---|---|
+| **Rejeu d'appel webhook entrant** | Ré-exécuter un payload reçu historisé (débogage des flux entrants) | ⭐ Fort (petit, très utile) |
+| **Analytics d'API** | Tableau des appels : volume, latence, taux d'erreur par endpoint/clé | Bon |
+| **Versionnage d'API** (v1/v2) | Publier une nouvelle version d'endpoint sans casser les intégrations existantes | Bon |
+| **SDK client généré** | Paquet Python/JS pré-câblé pour les API de l'organisation | À cadrer (maintenance) |
+
+### Cluster « diffusion & partage de résultats »
+| Outil | Ce que ça fait | Verdict |
+|---|---|---|
+| **Endpoint de données en lecture (GET)** | Exposer le résultat d'un pipeline en JSON/CSV à une URL | ⭐ Fort (débloque le cas « API de données ») |
+| **Flux RSS/Atom généré** | Publier un flux (veille, nouveautés) à partir d'un pipeline | Bon (niche mais charmant) |
+| **Page de statut publique** | Uptime + dernières exécutions des pipelines exposés (façon statuspage) | Bon |
+| **Widget embarquable** | Insérer un formulaire ou un tableau de résultat dans un autre site (iframe/snippet) | À cadrer (sécurité d'embarquement) |
+| **Export vers lien signé temporaire** | Un run produit un fichier accessible via URL à durée limitée | Bon |
+
+### Cluster « gouvernance & exploitation »
+| Outil | Ce que ça fait | Verdict |
+|---|---|---|
+| **Générateur de documentation de pipeline** | Doc lisible et exportable d'un flux (étapes, sources, sorties) — utile pour l'API portal *et* l'audit | ⭐ Fort |
+| **Revue/approbation avant publication** | Un pair valide un pipeline avant sa mise en ligne (gate de gouvernance, distinct de l'approbation *runtime*) | Bon |
+| **Coûts/usage par workspace** | Nombre d'exécutions, volume, temps moteur — pour refacturation interne ou quotas | Bon |
+| **Politique de rétention configurable** | Durée de conservation des logs/exécutions par workspace | Bon (RGPD, coûts) |
+| **Changelog automatique** | Journal « qui a changé quoi » entre versions d'un pipeline | Bon (le versionnage hashé existe déjà) |
+
+## Les « ha pas mal » de cette vague
+1. **Portail API + snippets multi-langages** (idée utilisateur) — effet pro immédiat, coût surtout front.
+2. **Rejeu d'appel webhook entrant** — minuscule, adoré pour déboguer les flux entrants.
+3. **Endpoint de données en lecture (GET)** — transforme un pipeline en vraie API de données.
+4. **Générateur de doc de pipeline** — nourrit à la fois le portail API et la conformité.
+
+## À cadrer / prudence
+- **Widgets embarquables** : embarquer dans des sites tiers = surface de sécurité (CSP, origines, fuite de données) — cadrer avant.
+- **SDK client généré** : joli mais coûteux à maintenir sur la durée — commencer par l'export OpenAPI/Postman (standard, gratuit à consommer).
+
+---
+
+# Quatrième vague — collaboration & reprise sur erreur
+
+## ⭐ Outil C — Commentaires sur pipeline et sur nœud
+
+**Idée** : pouvoir **ajouter un commentaire à un pipeline** et **à un nœud**.
+
+Trois usages distincts, à ne pas confondre :
+1. **Annotation de nœud** : une note attachée à un nœud (« ce nœud appelle l'API legacy, ne pas
+   toucher »), signalée par une pastille sur le canvas, dépliable.
+2. **Commentaire de pipeline / fil de discussion** : un panneau de notes ou de discussion au niveau
+   du flux (documentation, échanges de revue), avec **auteur + horodatage**.
+3. **Post-it libre** sur le canvas : annotation visuelle non rattachée à un nœud (façon Figma/n8n) —
+   utile pour regrouper/expliquer une zone.
+
+**Point de conception clé** : les commentaires doivent être des **métadonnées vivantes séparées**
+du contenu **versionné** du template — sinon chaque commentaire créerait une nouvelle version
+immuable (le contenu est hashé en SHA-256). On les rattache par `template_id` / `node_id`, avec
+auteur (le RBAC/multi-utilisateur existe déjà) et fil de réponses.
+
+**Pourquoi ça colle** : petit, forte valeur collaborative, quasi gratuit sur le canvas. Il
+**alimente** deux autres idées retenues : le **générateur de documentation** (les annotations
+deviennent de la doc) et la **revue avant publication** (les commentaires = retours de revue).
+
+**Verdict : ⭐ Fort.** Commencer par l'annotation de nœud + la note de pipeline ; le post-it libre
+et les fils de discussion peuvent suivre.
+
+## ⭐⭐ Outil D — Reprise sur erreur : corriger le nœud fautif et relancer
+
+**Idée** : quand un pipeline **tombe en erreur**, pouvoir **reprendre au nœud tombé en erreur**, le
+**corriger**, puis **relancer** — sans tout ré-exécuter depuis le début.
+
+C'est un **réflexe ops majeur** et, surtout, la **contrepartie humaine de l'auto-réparation**
+(Pari B de la [feuille de route](08-feuille-de-route.md)) : ce que l'agent fera automatiquement en
+B3, l'utilisateur le fait ici à la main. C'est aussi le meilleur *tremplin* vers B3.
+
+**Ce qui existe déjà (les briques sont là)**
+- **Checkpoints / reprise** : `resume` repart du dernier point de contrôle — les **sorties amont
+  sont déjà conservées** (`checkpoint.rs`, `executor::resume`).
+- **Exécution partielle / test de nœud** : le moteur sait déjà **exécuter à partir d'un nœud avec
+  une entrée donnée** (`prune_to`/`solo_with_input`, modes `upto`/`pinned`/`custom` de `NodeProperties`).
+- **Capture de l'entrée du nœud fautif** : déjà disponible en `DataPreview` (jusqu'à 1000 lignes).
+
+**Le flux cible**
+1. Le run échoue au nœud X → l'écran d'exécution montre X, son **erreur** et son **entrée capturée**.
+2. L'utilisateur **corrige** X (config, ou données), depuis l'exécution.
+3. Il **relance à partir de X**, en **réutilisant les résultats amont** déjà calculés (les nœuds
+   réussis ne sont pas rejoués).
+
+**Le vrai arbitrage de conception** — version immuable vs correctif à chaud :
+- **Approche recommandée (traçable)** : la correction **crée une nouvelle version**, et une nouvelle
+  exécution démarre en **réutilisant le cache des sorties amont** du run échoué (on ne re-run que de
+  X vers l'aval). Provenance propre : nouvelle version + exécution reliée au run parent.
+- **Approche « patch à chaud »** (boucle plus rapide, provenance plus floue) : appliquer le correctif
+  au graphe du checkpoint et continuer. À réserver à un mode « atelier/debug ».
+
+**Prérequis à traiter** : corriger la limite connue où `resume` **ne rejoue pas les variables
+surchargées** du run initial (`executions.rs:283`) — sinon la reprise ne se comporte pas comme le run
+d'origine. (Déjà noté en [doc 06 §2.12](06-fonctionnalites-evolution.md) et roadmap **B2**.)
+
+**Combinaisons heureuses** : avec les **commentaires** (Outil C : annoter la cause et le correctif),
+avec les **étapes d'approbation** (valider la reprise), et c'est directement le socle de **B3**.
+
+**Verdict : ⭐⭐ Fort et différenciant.** À rattacher au jalon **B2 « robustesse d'exécution »** de la
+[feuille de route](08-feuille-de-route.md).
