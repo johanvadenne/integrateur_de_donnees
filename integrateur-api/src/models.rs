@@ -157,6 +157,10 @@ pub struct TemplateVersionMeta {
     pub schema_version: String,
     pub commit_message: Option<String>,
     pub author_id: Option<Uuid>,
+    /// Nom affiché de l'auteur (JOIN users) — onglet Information (retour test 04).
+    #[sqlx(default)]
+    #[serde(default)]
+    pub author_name: Option<String>,
     pub hash_sha256: String,
     pub created_at: DateTime<Utc>,
 }

@@ -21,6 +21,7 @@
 	const nav = [
 		{ href: '/ops', key: 'ops.overview' },
 		{ href: '/ops/executions', key: 'nav.executions' },
+		{ href: '/ops/logs', key: 'nav.logs' },
 		{ href: '/ops/schedule', key: 'nav.schedule' },
 		{ href: '/ops/stats', key: 'nav.stats' }
 	];

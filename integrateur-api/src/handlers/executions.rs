@@ -29,6 +29,12 @@ pub struct ExecuteBody {
     /// Avec `target_node_id` : lignes injectées en entrée → SEUL le nœud
     /// cible s'exécute (jeu de données personnalisé ou mémorisé).
     pub target_input: Option<Value>,
+    /// Mode test (retour test 04) : écritures simulées (pas de modification).
+    #[serde(default)]
+    pub dry_run: bool,
+    /// Verbosité des logs : 0 normal, 1 détaillé, 2 max.
+    #[serde(default)]
+    pub verbosity: u32,
 }
 
 /// POST /api/templates/{id}/execute — editor+. Retourne immédiatement (T-042).
@@ -67,7 +73,15 @@ pub async fn execute(
         }
         _ => None,
     };
-    let trigger_type = if target.is_some() { "node" } else { "manual" };
+    // Un test (dry-run et/ou verbeux) est tracé comme tel dans l'historique.
+    let is_test = body.dry_run || body.verbosity > 0;
+    let trigger_type = if is_test {
+        "test"
+    } else if target.is_some() {
+        "node"
+    } else {
+        "manual"
+    };
 
     let execution_id = executor::start_execution(
         &state,
@@ -79,6 +93,8 @@ pub async fn execute(
             version: body.version,
             variables: executor::variables_to_strings(&body.variables),
             target,
+            dry_run: body.dry_run,
+            verbosity: body.verbosity.min(2),
         },
     )
     .await?;
@@ -350,6 +366,8 @@ pub async fn resume(
         sub_templates,
         target_node_id: String::new(),
         target_input_json: String::new(),
+        dry_run: false,
+        verbosity: 0,
         resume: true,
     };
 

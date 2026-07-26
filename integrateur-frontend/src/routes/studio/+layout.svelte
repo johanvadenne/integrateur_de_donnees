@@ -64,7 +64,7 @@
 				<nav class="flex min-w-0 flex-1 items-end gap-0.5 overflow-x-auto">
 					<a
 						href="/studio"
-						class="mb-0 flex items-center rounded-t-lg border border-b-0 px-3 py-1.5 text-xs transition {page
+						class="mb-0 flex items-center rounded-t-lg border border-b-0 px-3 py-2 text-sm transition {page
 							.url.pathname === '/studio'
 							? 'border-neutral-200 bg-neutral-50 font-medium'
 							: 'border-transparent text-neutral-400 hover:text-neutral-600'}"
@@ -74,7 +74,7 @@
 					{#each $openTabs as tab (tab.id)}
 						<a
 							href="/studio/t/{tab.id}"
-							class="group flex max-w-44 items-center gap-1.5 rounded-t-lg border border-b-0 px-3 py-1.5 text-xs transition {activeTemplateId ===
+							class="group flex max-w-44 items-center gap-1.5 rounded-t-lg border border-b-0 px-3 py-2 text-sm transition {activeTemplateId ===
 							tab.id
 								? 'border-neutral-200 bg-neutral-50 font-medium'
 								: 'border-transparent text-neutral-500 hover:text-neutral-700'}"

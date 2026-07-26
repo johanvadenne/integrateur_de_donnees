@@ -58,6 +58,8 @@ fn build_options(req: proto::ExecuteRequest, config: &EngineConfig) -> RunOption
         } else {
             String::new()
         },
+        dry_run: req.dry_run,
+        verbosity: req.verbosity,
         checkpoint_enabled: limits.checkpoint_enabled,
         resume: req.resume,
     }

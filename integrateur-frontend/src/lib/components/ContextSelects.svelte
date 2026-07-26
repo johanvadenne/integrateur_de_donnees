@@ -11,25 +11,33 @@
 		workspaces
 	} from '$lib/stores/context';
 	import { t } from '$lib/i18n';
+	import { openTabs } from '$lib/stores/tabs';
 
 	import CreateOrgModal from './CreateOrgModal.svelte';
 	import CreateWorkspaceModal from './CreateWorkspaceModal.svelte';
 
 	let orgModal = $state(false);
 	let wsModal = $state(false);
+
+	// Onglets Studio ouverts pour le workspace sélectionné (retour test 05).
+	// Lu dans localStorage → valable depuis n'importe quel espace ; `$openTabs`
+	// sert de déclencheur de recalcul quand ils changent dans le Studio.
+	const tabCount = $derived.by((): number => {
+		const ws = $currentWorkspace?.id;
+		void $openTabs;
+		if (!ws) return 0;
+		try {
+			const raw = localStorage.getItem(`studio_tabs:${ws}`);
+			return raw ? (JSON.parse(raw) as unknown[]).length : 0;
+		} catch {
+			return 0;
+		}
+	});
 </script>
 
 <div class="flex items-center gap-1.5 text-sm">
-	{#if $currentOrg?.logo}
-		<img
-			src={$currentOrg.logo}
-			alt="logo"
-			class="h-5 w-5 shrink-0 rounded object-contain"
-			title={$currentOrg.name}
-		/>
-	{/if}
 	<select
-		class="max-w-36 rounded-lg border border-neutral-200 px-2 py-1 text-xs"
+		class="max-w-40 rounded-lg border border-neutral-200 px-2 py-1 text-sm"
 		value={$currentOrg?.id}
 		onchange={(e) => {
 			if (e.currentTarget.value === '__new__') {
@@ -57,7 +65,7 @@
 		></span>
 	{/if}
 	<select
-		class="max-w-36 rounded-lg border border-neutral-200 px-2 py-1 text-xs"
+		class="max-w-40 rounded-lg border border-neutral-200 px-2 py-1 text-sm"
 		value={$currentWorkspace?.id}
 		onchange={(e) => {
 			if (e.currentTarget.value === '__new__') {
@@ -74,6 +82,17 @@
 		{/each}
 		<option value="__new__">＋ {$t('context.new_ws')}</option>
 	</select>
+
+	{#if tabCount > 0}
+		<a
+			href="/studio"
+			class="shrink-0 rounded-full bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-700 transition hover:bg-indigo-100"
+			title={$t('context.open_tabs')}
+		>
+			{tabCount}
+			{tabCount > 1 ? $t('context.tabs') : $t('context.tab')}
+		</a>
+	{/if}
 </div>
 
 <CreateOrgModal bind:open={orgModal} />

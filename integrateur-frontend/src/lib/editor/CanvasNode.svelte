@@ -164,18 +164,18 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
-		font-size: 12.5px;
+		font-size: 14px;
 		font-weight: 600;
 		color: var(--color-neutral-900);
 	}
 	.summary {
 		margin: 0;
-		padding: 0 10px 4px 32px;
+		padding: 0 10px 5px 32px;
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
 		font-family: ui-monospace, 'Cascadia Code', monospace;
-		font-size: 10px;
+		font-size: 12px;
 		color: var(--color-neutral-500);
 	}
 	.ports {

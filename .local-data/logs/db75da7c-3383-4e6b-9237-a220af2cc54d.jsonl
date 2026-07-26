@@ -1,0 +1,5 @@
+{"node_id":"pg","ts":1784819764007,"type":"node_started"}
+{"bytes_out":26,"duration_ms":83,"node_id":"pg","rows_out":2,"ts":1784819764091,"type":"node_completed"}
+{"columns":["nom"],"node_id":"pg","rows":[{"nom":"Ada"},{"nom":"Tim"}],"ts":1784819764091,"type":"data_preview"}
+{"checkpoint_id":"db75da7c-3383-4e6b-9237-a220af2cc54d-1","node_id":"pg","ts":1784819764092,"type":"checkpoint"}
+{"bytes_processed":26,"duration_ms":85,"rows_processed":2,"ts":1784819764093,"type":"pipeline_completed"}

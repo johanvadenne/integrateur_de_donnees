@@ -199,9 +199,10 @@ fn read_sql(params: &Value) -> anyhow::Result<String> {
         Ok(q.to_string())
     } else if let Some(table) = params.get("table").and_then(Value::as_str) {
         let ident = quote_ident(table)?;
+        let cols = super::select_columns(params)?;
         match params.get("limit").and_then(Value::as_u64) {
-            Some(n) => Ok(format!("SELECT * FROM {ident} LIMIT {n}")),
-            None => Ok(format!("SELECT * FROM {ident}")),
+            Some(n) => Ok(format!("SELECT {cols} FROM {ident} LIMIT {n}")),
+            None => Ok(format!("SELECT {cols} FROM {ident}")),
         }
     } else {
         anyhow::bail!("operation read : config.query ou config.table requis");

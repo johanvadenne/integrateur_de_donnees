@@ -34,6 +34,10 @@ pub struct RunOptions {
     /// Le graphe a déjà été réduit en amont ; sert à capturer l'entrée reçue
     /// par la cible (DataPreview `<id>::input`, jeu de données mémorisable).
     pub target_node_id: String,
+    /// Mode test (retour test 04) : les écritures de connecteurs sont simulées.
+    pub dry_run: bool,
+    /// Verbosité des logs (0 normal, 1 détaillé, 2 max).
+    pub verbosity: u32,
     /// Checkpoint après chaque nœud réussi (T-072)
     pub checkpoint_enabled: bool,
     /// Repartir du dernier checkpoint de cette execution_id (T-073)
@@ -210,6 +214,26 @@ async fn run_graph(
                         .await;
                 }
             }
+            // Mode test / verbosité (retour test 04) : logs supplémentaires.
+            let input_rows: usize = inputs.values().map(|b| b.len()).sum();
+            if opts.verbosity >= 1 {
+                emitter
+                    .log(
+                        &node_id,
+                        proto::LogLevel::Info,
+                        format!("→ {} : {input_rows} ligne(s) en entrée", node.node_type),
+                    )
+                    .await;
+            }
+            if opts.dry_run && nodes::is_write_connector(&node.node_type, &config) {
+                emitter
+                    .log(
+                        &node_id,
+                        proto::LogLevel::Warn,
+                        format!("🧪 mode test : écriture simulée, {input_rows} ligne(s) non écrite(s)"),
+                    )
+                    .await;
+            }
             let semaphore = semaphore.clone();
             let emitter = emitter.clone();
             let env = nodes::NodeEnv {
@@ -224,6 +248,7 @@ async fn run_graph(
                 variables: variables.clone(),
                 upstream_input: std::sync::Arc::new(Vec::new()),
                 depth: 0,
+                dry_run: opts.dry_run,
             };
 
             running.spawn(async move {
@@ -312,6 +337,23 @@ async fn run_graph(
                 if let Some(preview) = data_preview(&node_id, &outputs) {
                     emitter
                         .send(proto::execution_event::Event::DataPreview(preview))
+                        .await;
+                }
+                // Verbosité maximale (retour test 04) : détaille les colonnes de
+                // sortie pour un maximum d'informations lors d'un test.
+                if opts.verbosity >= 2 {
+                    let columns = outputs
+                        .values()
+                        .flatten()
+                        .find_map(|v| v.as_object())
+                        .map(|o| o.keys().cloned().collect::<Vec<_>>().join(", "))
+                        .unwrap_or_default();
+                    emitter
+                        .log(
+                            &node_id,
+                            proto::LogLevel::Debug,
+                            format!("← sortie : {rows_out} ligne(s) · colonnes : [{columns}]"),
+                        )
                         .await;
                 }
                 outputs
@@ -586,6 +628,8 @@ mod tests {
             plugins: HashMap::new(),
             sub_templates: HashMap::new(),
             target_node_id: String::new(),
+            dry_run: false,
+            verbosity: 0,
             checkpoint_enabled: false,
             resume: false,
         };
@@ -628,6 +672,8 @@ mod tests {
             plugins: HashMap::new(),
             sub_templates: HashMap::new(),
             target_node_id: "maj".into(),
+            dry_run: false,
+            verbosity: 0,
             checkpoint_enabled: false,
             resume: false,
         };
@@ -685,6 +731,8 @@ mod tests {
             plugins: HashMap::new(),
             sub_templates: HashMap::from([("sub-1".to_string(), sub.to_string())]),
             target_node_id: String::new(),
+            dry_run: false,
+            verbosity: 0,
             checkpoint_enabled: false,
             resume: false,
         };
@@ -761,6 +809,8 @@ mod tests {
             plugins: HashMap::new(),
             sub_templates: HashMap::new(),
             target_node_id: String::new(),
+            dry_run: false,
+            verbosity: 0,
             checkpoint_enabled: true,
             resume,
         };

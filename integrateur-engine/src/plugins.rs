@@ -118,6 +118,7 @@ mod tests {
             variables: Arc::new(HashMap::new()),
             upstream_input: Arc::new(Vec::new()),
             depth: 0,
+        dry_run: false,
         }
     }
 

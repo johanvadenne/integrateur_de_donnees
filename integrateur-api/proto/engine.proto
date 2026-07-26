@@ -127,6 +127,12 @@ message ExecuteRequest {
   // Si renseigné (tableau JSON de lignes), SEUL le nœud cible s'exécute,
   // alimenté par ces lignes (jeu de données personnalisé ou mémorisé).
   string target_input_json = 13;
+  // Mode test (retour test 04) : les écritures de connecteurs ne sont PAS
+  // appliquées (dry-run), un log indique combien de lignes auraient été écrites.
+  bool dry_run = 14;
+  // Verbosité des logs : 0 = normal, 1 = détaillé, 2 = maximum. Un test génère
+  // plus d'informations qu'une exécution ordinaire.
+  uint32 verbosity = 15;
 }
 
 enum ExecutionMode {

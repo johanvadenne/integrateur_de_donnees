@@ -830,17 +830,31 @@ export function nodeDef(type: string): NodeTypeDef | undefined {
 	return NODE_TYPES.find((n) => n.type === type);
 }
 
+/**
+ * Résumé d'un nœud connexion (retour test 04) : la ressource visée — table,
+ * collection, procédure ou requête — préfixée par le sens (→ pour l'écriture),
+ * quel que soit le service. Affichée en sous-titre du nœud sur le canvas.
+ */
+function connectorSummary(c: Record<string, unknown>): string {
+	const str = (k: string) =>
+		typeof c[k] === 'string' && (c[k] as string).trim() ? (c[k] as string).trim() : '';
+	const resource =
+		(str('procedure') && `CALL ${str('procedure')}`) ||
+		(str('statement') && '(requête)') ||
+		str('table') ||
+		str('collection') ||
+		(c.table_id != null && c.table_id !== '' ? `table #${c.table_id}` : '') ||
+		str('query') ||
+		'';
+	if (!resource) return '';
+	return c.operation === 'write' ? `→ ${resource}` : resource;
+}
+
 /** Résumés spécifiques : la valeur « qui compte » pour chaque type de nœud. */
 const SUMMARIZERS: Record<string, (c: Record<string, unknown>) => string> = {
 	'input/inline': (c) => (Array.isArray(c.rows) ? `${c.rows.length} × lignes` : ''),
 	'connector/http_request': (c) =>
 		typeof c.url === 'string' && c.url ? `${c.method ?? 'GET'} ${c.url}` : '',
-	'connector/postgresql': (c) =>
-		c.operation === 'write'
-			? `write → ${typeof c.table === 'string' && c.table ? c.table : '…'}`
-			: typeof c.query === 'string'
-				? c.query
-				: '',
 	'control/wait': (c) => (c.duration_ms ? `${c.duration_ms} ms` : ''),
 	'transform/map': (c) =>
 		Array.isArray(c.operations) ? `${c.operations.length} opération(s)` : '',
@@ -865,6 +879,14 @@ export function summarizeConfig(type: string, config: Record<string, unknown>): 
 	if (custom) {
 		try {
 			return custom(config).trim();
+		} catch {
+			return '';
+		}
+	}
+	// Toute connexion (hors http_request, traité ci-dessus) : ressource visée.
+	if (type.startsWith('connector/')) {
+		try {
+			return connectorSummary(config);
 		} catch {
 			return '';
 		}

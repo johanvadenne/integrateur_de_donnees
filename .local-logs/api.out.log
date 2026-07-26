@@ -1,6 +1,6 @@
-[2m2026-07-20T10:32:13.159092Z[0m [32m INFO[0m [2mintegrateur_api[0m[2m:[0m connexion PostgreSQL établie, migrations appliquées
-[2m2026-07-20T10:32:13.159494Z[0m [32m INFO[0m [2mintegrateur_api[0m[2m:[0m API en écoute sur http://0.0.0.0:8081
-[2m2026-07-20T10:32:13.159848Z[0m [32m INFO[0m [2mactix_server::builder[0m[2m:[0m starting 16 workers
-[2m2026-07-20T10:32:13.159989Z[0m [32m INFO[0m [2mactix_server::server[0m[2m:[0m Actix runtime found; starting in Actix runtime
-[2m2026-07-20T10:32:13.160100Z[0m [32m INFO[0m [2mactix_server::server[0m[2m:[0m starting service: "actix-web-service-0.0.0.0:8081", workers: 16, listening on: 0.0.0.0:8081
-[2m2026-07-20T10:32:15.041715Z[0m [32m INFO[0m [2mintegrateur_api::scheduler[0m[2m:[0m planificateur de triggers démarré (tick 15s)
+[2m2026-07-26T14:45:13.876180Z[0m [32m INFO[0m [2mintegrateur_api[0m[2m:[0m connexion PostgreSQL établie, migrations appliquées
+[2m2026-07-26T14:45:13.878695Z[0m [32m INFO[0m [2mintegrateur_api[0m[2m:[0m API en écoute sur http://0.0.0.0:8081
+[2m2026-07-26T14:45:13.879270Z[0m [32m INFO[0m [2mactix_server::builder[0m[2m:[0m starting 16 workers
+[2m2026-07-26T14:45:13.879467Z[0m [32m INFO[0m [2mactix_server::server[0m[2m:[0m Actix runtime found; starting in Actix runtime
+[2m2026-07-26T14:45:13.879628Z[0m [32m INFO[0m [2mactix_server::server[0m[2m:[0m starting service: "actix-web-service-0.0.0.0:8081", workers: 16, listening on: 0.0.0.0:8081
+[2m2026-07-26T14:45:15.951910Z[0m [32m INFO[0m [2mintegrateur_api::scheduler[0m[2m:[0m planificateur de triggers démarré (tick 15s)

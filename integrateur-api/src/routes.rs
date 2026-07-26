@@ -135,6 +135,10 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
                     .route("/{id}/copy", web::post().to(projects::copy))
                     .route("/{id}/templates", web::post().to(templates::create))
                     .route("/{id}/templates", web::get().to(templates::list))
+                    .route(
+                        "/{id}/templates/overview",
+                        web::get().to(templates::overview),
+                    )
                     .route("/{id}/templates/import", web::post().to(templates::import))
                     .route("/{id}/settings", web::get().to(settings::get_project))
                     .route("/{id}/settings", web::put().to(settings::put_project)),
@@ -145,6 +149,7 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
                     .route("/{id}", web::put().to(templates::update))
                     .route("/{id}", web::delete().to(templates::delete))
                     .route("/{id}/export", web::get().to(templates::export))
+                    .route("/{id}/callers", web::get().to(templates::callers))
                     .route("/{id}/copy", web::post().to(templates::copy))
                     .route(
                         "/{id}/permissions",

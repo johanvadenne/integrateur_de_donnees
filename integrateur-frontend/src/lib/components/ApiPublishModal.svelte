@@ -135,7 +135,7 @@
 				</div>
 			{/if}
 			<p class="text-xs text-neutral-400">{$t('publish.params_hint')}</p>
-			<pre class="overflow-x-auto rounded-lg bg-neutral-50 p-2 text-[10px] leading-relaxed">curl -X POST {hookUrl} \
+			<pre class="overflow-x-auto rounded-lg bg-neutral-50 p-2 text-xs leading-relaxed">curl -X POST {hookUrl} \
   -H "X-Webhook-Secret: …" -H "Content-Type: application/json" \
   -d '&#123;"pays": "FR"&#125;'</pre>
 			<div class="flex justify-end gap-2 pt-1">

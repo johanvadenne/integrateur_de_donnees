@@ -67,8 +67,13 @@
 	});
 
 	onMount(() => {
-		listTimer = setInterval(load, 10_000); // supervision = données vivantes
+		listTimer = setInterval(load, 3000); // supervision temps réel (retour test 04)
 	});
+
+	// Exécutions vivantes (en cours / en file) — indicateur temps réel.
+	const liveCount = $derived(
+		items.filter((e) => e.status === 'running' || e.status === 'queued').length
+	);
 	onDestroy(() => {
 		if (listTimer) clearInterval(listTimer);
 		if (detailTimer) clearInterval(detailTimer);
@@ -200,7 +205,24 @@
 
 <div class="mx-auto max-w-5xl space-y-4">
 	<div class="flex items-center justify-between">
-		<h1 class="text-xl font-semibold">{$t('nav.executions')}</h1>
+		<div class="flex items-center gap-3">
+			<h1 class="text-xl font-semibold">{$t('nav.executions')}</h1>
+			<!-- Indicateur temps réel : nombre d'exécutions vivantes -->
+			{#if liveCount > 0}
+				<span
+					class="flex items-center gap-1.5 rounded-full bg-blue-50 px-2.5 py-1 text-xs font-medium text-blue-700"
+				>
+					<span class="inline-block h-2 w-2 animate-pulse rounded-full bg-blue-500"></span>
+					{liveCount}
+					{$t('exec.live')}
+				</span>
+			{:else}
+				<span class="flex items-center gap-1.5 text-xs text-neutral-400">
+					<span class="inline-block h-2 w-2 rounded-full bg-emerald-400"></span>
+					{$t('exec.live_idle')}
+				</span>
+			{/if}
+		</div>
 		<div class="flex gap-2 text-sm">
 			<select
 				bind:value={status}
@@ -218,7 +240,7 @@
 				class="rounded-lg border border-neutral-200 px-2 py-1.5"
 			>
 				<option value="">{$t('exec.all_triggers')}</option>
-				{#each ['manual', 'cron', 'webhook', 'file_watcher', 'db_listen'] as tr (tr)}
+				{#each ['manual', 'node', 'test', 'cron', 'webhook', 'file_watcher', 'db_listen'] as tr (tr)}
 					<option value={tr}>{tr}</option>
 				{/each}
 			</select>
@@ -268,9 +290,14 @@
 									<span class="text-neutral-400">v{execution.version_number}</span>
 								</a>
 							</td>
-							<td class="px-4 py-2 font-medium {statusColor(execution.status)}"
-								>{execution.status}</td
-							>
+							<td class="px-4 py-2 font-medium {statusColor(execution.status)}">
+								{#if execution.status === 'running' || execution.status === 'queued'}
+									<span
+										class="mr-1 inline-block h-2 w-2 animate-pulse rounded-full bg-current align-middle"
+									></span>
+								{/if}
+								{execution.status}
+							</td>
 							<td class="px-4 py-2 text-neutral-500">{execution.trigger_type}</td>
 							<td class="px-4 py-2 text-neutral-500">
 								{execution.duration_ms != null ? `${execution.duration_ms} ms` : '—'}
@@ -324,7 +351,7 @@
 					{selected.template_name}
 					<span class="font-normal text-neutral-400">v{selected.version_number}</span>
 				</p>
-				<p class="font-mono text-[10px] text-neutral-400">{selected.id}</p>
+				<p class="font-mono text-xs text-neutral-400">{selected.id}</p>
 			</div>
 			<span class="text-sm font-medium {statusColor(selected.status)}">
 				{#if selected.status === 'running'}
@@ -343,15 +370,15 @@
 
 		<div class="grid grid-cols-3 gap-2 border-b border-neutral-100 px-4 py-2 text-xs">
 			<div>
-				<p class="text-[10px] text-neutral-400 uppercase">{$t('exec.trigger')}</p>
+				<p class="text-xs text-neutral-400 uppercase">{$t('exec.trigger')}</p>
 				<p>{selected.trigger_type}</p>
 			</div>
 			<div>
-				<p class="text-[10px] text-neutral-400 uppercase">{$t('exec.duration')}</p>
+				<p class="text-xs text-neutral-400 uppercase">{$t('exec.duration')}</p>
 				<p>{selected.duration_ms != null ? `${selected.duration_ms} ms` : '—'}</p>
 			</div>
 			<div>
-				<p class="text-[10px] text-neutral-400 uppercase">{$t('exec.rows')}</p>
+				<p class="text-xs text-neutral-400 uppercase">{$t('exec.rows')}</p>
 				<p>{selected.rows_processed ?? '—'}</p>
 			</div>
 		</div>
@@ -381,7 +408,7 @@
 
 		<!-- Timeline des nœuds -->
 		<div class="border-b border-neutral-100 px-4 py-2">
-			<p class="mb-1 text-[10px] font-medium text-neutral-400 uppercase">{$t('exec.nodes')}</p>
+			<p class="mb-1 text-xs font-medium text-neutral-400 uppercase">{$t('exec.nodes')}</p>
 			{#if nodeSteps.length === 0}
 				<p class="py-2 text-xs text-neutral-400">—</p>
 			{:else}

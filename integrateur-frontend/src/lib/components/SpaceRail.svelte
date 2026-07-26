@@ -6,6 +6,7 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 
+	import { icon as svgIcon } from '$lib/icons';
 	import { locale, t } from '$lib/i18n';
 	import { logout, user } from '$lib/stores/auth';
 	import { currentOrg } from '$lib/stores/context';
@@ -14,10 +15,12 @@
 	import CommandPalette from './CommandPalette.svelte';
 	import NotificationBell from './NotificationBell.svelte';
 
+	// Icônes « métier » (retour test 05) : Studio = création, Supervision =
+	// activité temps réel, Admin = réglages.
 	const spaces = [
-		{ href: '/studio', icon: '⬡', key: 'space.studio' },
-		{ href: '/ops', icon: '▦', key: 'space.ops' },
-		{ href: '/admin', icon: '⚙', key: 'space.admin' }
+		{ href: '/studio', icon: 'pen-tool', key: 'space.studio' },
+		{ href: '/ops', icon: 'activity', key: 'space.ops' },
+		{ href: '/admin', icon: 'sliders', key: 'space.admin' }
 	];
 
 	let userMenu = $state(false);
@@ -35,29 +38,30 @@
 <aside
 	class="flex w-14 shrink-0 flex-col items-center gap-1 border-r border-neutral-200 bg-white py-3"
 >
-	<!-- Logo : celui de l'organisation si défini (retour test), sinon la marque -->
+	<!-- Logo : celui de l'organisation si défini (retour test), sinon la marque.
+	     Agrandi (retour test 05) pour mieux ancrer la marque au-dessus des espaces. -->
 	{#if $currentOrg?.logo}
 		<img
 			src={$currentOrg.logo}
 			alt={$currentOrg.name}
 			title={$currentOrg.name}
-			class="mb-3 h-8 w-8 rounded-lg object-contain select-none"
+			class="mb-3 h-10 w-10 rounded-lg object-contain select-none"
 		/>
 	{:else}
-		<span class="mb-3 text-lg select-none" title={$t('app.title')}>◆</span>
+		<span class="mb-3 text-3xl leading-none select-none" title={$t('app.title')}>◆</span>
 	{/if}
 
 	{#each spaces as space (space.href)}
 		<a
 			href={space.href}
 			title={$t(space.key)}
-			class="flex h-10 w-10 items-center justify-center rounded-xl text-lg transition {isActive(
+			class="space-icon flex h-10 w-10 items-center justify-center rounded-xl transition {isActive(
 				space.href
 			)
 				? 'bg-indigo-600 text-white'
 				: 'text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700'}"
 		>
-			{space.icon}
+			{@html svgIcon(space.icon) ?? ''}
 		</a>
 	{/each}
 
@@ -120,3 +124,10 @@
 </aside>
 
 <CommandPalette />
+
+<style>
+	.space-icon :global(svg) {
+		width: 20px;
+		height: 20px;
+	}
+</style>

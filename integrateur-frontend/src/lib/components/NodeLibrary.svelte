@@ -22,24 +22,24 @@
 	);
 </script>
 
-<div class="flex h-full w-52 flex-col border-r border-neutral-200 bg-white">
+<div class="flex h-full w-56 flex-col border-r border-neutral-200 bg-white">
 	<div class="border-b border-neutral-100 p-2">
 		<input
 			type="search"
 			bind:value={search}
 			placeholder="Rechercher…"
-			class="w-full rounded-lg border border-neutral-200 px-2 py-1.5 text-xs focus:border-neutral-400 focus:outline-none"
+			class="w-full rounded-lg border border-neutral-200 px-2 py-1.5 text-sm focus:border-neutral-400 focus:outline-none"
 		/>
 	</div>
 	<div class="flex-1 overflow-auto p-2">
 		{#each categories as [key, category] (key)}
-			<p class="mt-2 mb-1 px-1 text-[10px] font-semibold tracking-wide text-neutral-400 uppercase">
+			<p class="mt-2 mb-1 px-1 text-xs font-semibold tracking-wide text-neutral-400 uppercase">
 				{category.label}
 			</p>
 			{#each visible.filter((n) => n.category === key) as def (def.type)}
 				<!-- Bandeau gauche = code couleur de la catégorie (comme les nœuds) -->
 				<button
-					class="mb-1 flex w-full cursor-grab items-center gap-2 rounded-lg border border-neutral-200 py-1.5 pr-2 pl-2.5 text-left text-xs transition hover:border-neutral-300 hover:bg-neutral-50 active:cursor-grabbing"
+					class="mb-1 flex w-full cursor-grab items-center gap-2 rounded-lg border border-neutral-200 py-2 pr-2 pl-2.5 text-left text-sm transition hover:border-neutral-300 hover:bg-neutral-50 active:cursor-grabbing"
 					style="border-left: 3px solid {category.color}"
 					draggable="true"
 					ondragstart={(event) => {
@@ -60,16 +60,13 @@
 			{/each}
 		{/each}
 	</div>
-	<p class="border-t border-neutral-100 p-2 text-[10px] text-neutral-400">
-		Glissez sur le canvas — ou cliquez. Ctrl+clic sur le canvas : sélection multiple.
-	</p>
 </div>
 
 <style>
 	.library-icon :global(svg) {
-		width: 13px;
-		height: 13px;
+		width: 16px;
+		height: 16px;
 		display: inline-block;
-		vertical-align: -2px;
+		vertical-align: -3px;
 	}
 </style>

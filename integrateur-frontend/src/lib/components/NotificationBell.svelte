@@ -59,7 +59,7 @@
 		🔔
 		{#if unread > 0}
 			<span
-				class="absolute -top-1.5 -right-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-semibold text-white"
+				class="absolute -top-1.5 -right-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-xs font-semibold text-white"
 			>
 				{unread > 9 ? '9+' : unread}
 			</span>
@@ -98,7 +98,7 @@
 							>
 								<span class="font-medium">{item.title}</span>
 								<span class="mt-0.5 block text-neutral-500">{item.message}</span>
-								<span class="mt-0.5 block text-[10px] text-neutral-400">
+								<span class="mt-0.5 block text-xs text-neutral-400">
 									{new Date(item.created_at).toLocaleString()}
 								</span>
 							</a>

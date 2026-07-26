@@ -11,6 +11,7 @@
 	import { api } from '$lib/api/client';
 	import type { Execution, LogsResponse, Page, Template, TemplateVersion } from '$lib/api/types';
 	import ApiPublishModal from '$lib/components/ApiPublishModal.svelte';
+	import NodeInspector from '$lib/components/NodeInspector.svelte';
 	import NodeLibrary from '$lib/components/NodeLibrary.svelte';
 	import NodeProperties from '$lib/components/NodeProperties.svelte';
 	import ShareModal from '$lib/components/ShareModal.svelte';
@@ -21,9 +22,17 @@
 		type PipelineNode,
 		type TemplateGraph
 	} from '$lib/editor/rete';
+	import { icon as svgIcon } from '$lib/icons';
 	import { t } from '$lib/i18n';
 	import { getAccessToken } from '$lib/stores/auth';
 	import { clearDraft, loadDraft, saveDraft } from '$lib/stores/draft';
+	import {
+		getCopiedNodes,
+		parseClipboard,
+		serializeForClipboard,
+		setCopiedNodes,
+		type CopiedNode
+	} from '$lib/stores/nodeClipboard';
 	import { getBaseUrl } from '$lib/stores/instance';
 	import { openTab } from '$lib/stores/tabs';
 	import { toast } from '$lib/stores/toast';
@@ -56,6 +65,9 @@
 	let jsonContent = $state('');
 	let commitMessage = $state('');
 	let dirty = $state(false);
+	// Hash SHA-256 du contenu déjà enregistré (retour test 04) : « Enregistrer »
+	// ne crée une nouvelle version que si le contenu a réellement changé.
+	let savedHash = $state<string | null>(null);
 	let error = $state<string | null>(null);
 	let draftBanner = $state(false);
 
@@ -66,10 +78,12 @@
 	let draftTimer: ReturnType<typeof setTimeout> | null = null;
 
 	let drawerOpen = $state(false);
-	let drawerTab = $state<'console' | 'history' | 'data'>('console');
+	let drawerTab = $state<'config' | 'console' | 'history' | 'data'>('console');
 	let shareOpen = $state(false);
 	let apiOpen = $state(false);
 	let published = $state(false);
+	// Panneau droit rabattable (retour test 05) — la gouttière reste visible.
+	let inspectorCollapsed = $state(false);
 
 	// Aperçu des données par nœud (T-094), rempli par les événements data_preview
 	type Preview = { columns: string[]; rows: unknown[] };
@@ -166,9 +180,27 @@
 	let editorApi: PipelineEditor | null = null;
 	let selectedNode = $state<PipelineNode | null>(null);
 	let extras: Record<string, unknown> = {};
+	// Variables d'entrée du template (retour test 04) — réactif pour l'onglet
+	// Variables ; réinjecté dans le graphe sérialisé.
+	type VarDef = { type?: string; default?: unknown };
+	let templateVars = $state<Record<string, VarDef>>({});
 	let loadedId: string | null = null;
 
+	function syncTemplateVars(graph: TemplateGraph) {
+		const vars = (graph as { variables?: Record<string, VarDef> }).variables;
+		templateVars = vars && typeof vars === 'object' ? { ...vars } : {};
+	}
+
 	const templateId = $derived(page.params.id);
+
+	// La configuration d'un nœud vit dans le tiroir du bas (retour test 04) :
+	// sélectionner un nœud l'y affiche directement, avec toute la largeur.
+	$effect(() => {
+		if (selectedNode) {
+			drawerTab = 'config';
+			drawerOpen = true;
+		}
+	});
 
 	// (Re)charge quand l'onglet actif change — le canvas est réutilisé
 	$effect(() => {
@@ -255,6 +287,7 @@
 		const graph = JSON.parse(snapshot) as TemplateGraph;
 		const { nodes: _n, edges: _e, ...rest } = graph;
 		extras = rest;
+		syncTemplateVars(graph);
 		selectedNode = null;
 		if (view === 'json') jsonContent = JSON.stringify(graph, null, 2);
 		else await editorApi?.load(graph, { fit: false });
@@ -305,6 +338,10 @@
 		if (detail.latest_version) {
 			graph = detail.latest_version.content as TemplateGraph;
 		}
+		// Référence de comparaison = contenu publié (null si aucune version).
+		savedHash = detail.latest_version
+			? await graphHash(detail.latest_version.content as TemplateGraph)
+			: null;
 
 		// Brouillon local plus récent que la version publiée ?
 		const draft = loadDraft(id);
@@ -315,6 +352,7 @@
 
 		const { nodes: _n, edges: _e, ...rest } = graph;
 		extras = rest;
+		syncTemplateVars(graph);
 		await editorApi?.load(graph);
 		jsonContent = JSON.stringify(graph, null, 2);
 		dirty = draftBanner; // un brouillon restauré = travail non publié
@@ -342,7 +380,28 @@
 			}
 		}
 		if (!editorApi) return null;
-		return { ...extras, ...editorApi.serialize() };
+		// Les variables d'entrée du template (onglet Variables) sont réactives
+		// à part ; on les réinjecte dans le graphe sérialisé.
+		const variables = Object.keys(templateVars).length > 0 ? { variables: templateVars } : {};
+		return { ...extras, ...variables, ...editorApi.serialize() };
+	}
+
+	/** Sérialisation canonique (clés triées) → hash stable indépendant de l'ordre. */
+	function stableStringify(value: unknown): string {
+		if (Array.isArray(value)) return `[${value.map(stableStringify).join(',')}]`;
+		if (value && typeof value === 'object') {
+			return `{${Object.keys(value as object)
+				.sort()
+				.map((k) => `${JSON.stringify(k)}:${stableStringify((value as Record<string, unknown>)[k])}`)
+				.join(',')}}`;
+		}
+		return JSON.stringify(value) ?? 'null';
+	}
+
+	async function graphHash(graph: TemplateGraph): Promise<string> {
+		const data = new TextEncoder().encode(stableStringify(graph));
+		const buffer = await crypto.subtle.digest('SHA-256', data);
+		return [...new Uint8Array(buffer)].map((b) => b.toString(16).padStart(2, '0')).join('');
 	}
 
 	async function switchView(target: 'visual' | 'json') {
@@ -357,6 +416,7 @@
 			if (!graph) return;
 			const { nodes: _n, edges: _e, ...rest } = graph;
 			extras = rest;
+			syncTemplateVars(graph);
 			await editorApi?.load(graph, { fit: false });
 			view = 'visual';
 		}
@@ -387,11 +447,22 @@
 		URL.revokeObjectURL(url);
 	}
 
-	/** Publier = créer la version immuable (le brouillon local est purgé). */
+	/**
+	 * Enregistrer = créer la version immuable du template complet — mais
+	 * seulement si le contenu a changé (comparaison par hash, retour test 04).
+	 * Le brouillon local est purgé.
+	 */
 	async function publish() {
 		error = null;
 		const graph = currentGraph();
 		if (!graph || !loadedId) return;
+		// Rien à enregistrer si identique à la dernière version (hash égal).
+		const hash = await graphHash(graph);
+		if (hash === savedHash) {
+			dirty = false;
+			toast('info', $t('editor.no_changes'));
+			return;
+		}
 		try {
 			await api.post(`/api/templates/${loadedId}/versions`, {
 				content: graph,
@@ -400,6 +471,7 @@
 			commitMessage = '';
 			dirty = false;
 			draftBanner = false;
+			savedHash = hash;
 			if (draftTimer) clearTimeout(draftTimer); // sinon l'autosave recrée un brouillon
 			clearDraft(loadedId);
 			template = (await api.get<{ template: Template }>(`/api/templates/${loadedId}`)).template;
@@ -450,6 +522,37 @@
 		} else if (opts.mode === 'custom') {
 			body.target_input = opts.rows ?? [];
 		}
+		try {
+			const result = await api.post<{ execution_id: string }>(
+				`/api/templates/${loadedId}/execute`,
+				body
+			);
+			drawerOpen = true;
+			drawerTab = 'console';
+			watch(result.execution_id);
+		} catch (e) {
+			error = e instanceof Error ? e.message : String(e);
+		}
+	}
+
+	/**
+	 * Test du flux jusqu'à un nœud (onglet Test) : dry-run (écritures simulées
+	 * si non autorisées) et verbosité élevée pour un maximum de logs. Avec un
+	 * jeu de test, seul le nœud s'exécute sur ces lignes.
+	 */
+	async function testNode(
+		nodeId: string,
+		opts: { rows?: unknown[]; dryRun: boolean; verbosity: number }
+	) {
+		error = null;
+		if (dirty || template?.current_version === 0) await publish();
+		if (error || !loadedId) return;
+		const body: Record<string, unknown> = {
+			target_node_id: nodeId,
+			dry_run: opts.dryRun,
+			verbosity: opts.verbosity
+		};
+		if (opts.rows) body.target_input = opts.rows;
 		try {
 			const result = await api.post<{ execution_id: string }>(
 				`/api/templates/${loadedId}/execute`,
@@ -724,7 +827,64 @@
 		queueMicrotask(() => (selectedNode = editorApi?.getNode(id) ?? null));
 	}
 
-	// Raccourcis clavier : Ctrl+S publier, Ctrl+Enter exécuter, Suppr nœud
+	/** Ajoute un nœud avec une config donnée (collage). Renvoie son id. */
+	async function addNodeWithConfig(spec: CopiedNode): Promise<string | undefined> {
+		if (!editorApi) return;
+		const id = await editorApi.addNode(spec.type);
+		const created = editorApi.getNode(id);
+		if (created) {
+			created.config = structuredClone(spec.config ?? {});
+			if (spec.error_handling) {
+				created.errorHandling = spec.error_handling as typeof created.errorHandling;
+			}
+			editorApi.refreshNode(id);
+		}
+		return id;
+	}
+
+	/** Copie le(s) nœud(s) sélectionné(s) — mémoire + presse-papiers système. */
+	function copyNodes() {
+		if (!editorApi) return;
+		const ids = new Set(editorApi.getSelectedIds());
+		if (selectedNode) ids.add(selectedNode.id);
+		const specs: CopiedNode[] = [];
+		for (const id of ids) {
+			const node = editorApi.getNode(id);
+			if (node) {
+				specs.push({
+					type: node.nodeType,
+					config: structuredClone(node.config ?? {}),
+					error_handling: node.errorHandling
+				});
+			}
+		}
+		if (specs.length === 0) return;
+		setCopiedNodes(specs);
+		navigator.clipboard?.writeText(serializeForClipboard(specs)).catch(() => {});
+		toast('success', specs.length === 1 ? $t('editor.node_copied') : $t('editor.nodes_copied'));
+	}
+
+	/** Colle les nœuds copiés (même template ou un autre) avec de nouveaux ids. */
+	async function pasteNodes() {
+		if (!editorApi) return;
+		let specs: CopiedNode[] | null = null;
+		try {
+			const text = await navigator.clipboard?.readText();
+			if (text) specs = parseClipboard(text);
+		} catch {
+			/* lecture presse-papiers bloquée → repli sur la mémoire */
+		}
+		if (!specs || specs.length === 0) specs = getCopiedNodes();
+		if (specs.length === 0) return;
+		let lastId: string | undefined;
+		for (const spec of specs) lastId = await addNodeWithConfig(spec);
+		if (lastId) selectedNode = editorApi.getNode(lastId) ?? null;
+		markDirty();
+		toast('success', specs.length === 1 ? $t('editor.node_pasted') : $t('editor.nodes_pasted'));
+	}
+
+	// Raccourcis clavier : Ctrl+S enregistrer, Ctrl+Enter exécuter, Suppr,
+	// Ctrl+C / Ctrl+V copier-coller de nœuds.
 	function onKeydown(event: KeyboardEvent) {
 		const inField =
 			event.target instanceof HTMLElement &&
@@ -748,6 +908,14 @@
 		} else if ((event.ctrlKey || event.metaKey) && !inField && event.key.toLowerCase() === 'y') {
 			event.preventDefault();
 			redoEdit();
+		} else if ((event.ctrlKey || event.metaKey) && !inField && event.key.toLowerCase() === 'c') {
+			if (selectedNode || (editorApi?.getSelectedIds().length ?? 0) > 0) {
+				event.preventDefault();
+				copyNodes();
+			}
+		} else if ((event.ctrlKey || event.metaKey) && !inField && event.key.toLowerCase() === 'v') {
+			event.preventDefault();
+			pasteNodes();
 		}
 	}
 
@@ -786,7 +954,7 @@
 			</span>
 			{#if published}
 				<span
-					class="shrink-0 rounded-full bg-emerald-100 px-1.5 text-[10px] font-medium text-emerald-700"
+					class="shrink-0 rounded-full bg-emerald-100 px-1.5 text-xs font-medium text-emerald-700"
 					title={$t('publish.badge')}
 				>
 					🌐 API
@@ -840,49 +1008,67 @@
 			class="w-48 rounded-lg border border-neutral-200 px-2.5 py-1 text-xs focus:border-neutral-400 focus:outline-none"
 		/>
 		<button
-			class="rounded-lg border border-neutral-300 px-3 py-1 text-xs font-medium transition hover:bg-neutral-100"
+			class="tb-btn rounded-lg border border-neutral-300 px-3 py-1 text-xs font-medium transition hover:bg-neutral-100"
 			title={$t('publish.title')}
 			onclick={() => (apiOpen = true)}
 		>
-			🌐 API
+			<span class="tb-icon">{@html svgIcon('globe') ?? ''}</span> API
 		</button>
 		<button
-			class="rounded-lg border border-neutral-300 px-3 py-1 text-xs font-medium transition hover:bg-neutral-100"
+			class="tb-btn rounded-lg border border-neutral-300 px-3 py-1 text-xs font-medium transition hover:bg-neutral-100"
 			title={$t('editor.share')}
 			onclick={() => (shareOpen = true)}
 		>
-			🔗 {$t('editor.share')}
+			<span class="tb-icon">{@html svgIcon('share2') ?? ''}</span>
+			{$t('editor.share')}
 		</button>
 		<button
-			class="rounded-lg border border-neutral-300 px-3 py-1 text-xs font-medium transition hover:bg-neutral-100"
-			title="Ctrl+S"
+			class="tb-btn rounded-lg border border-neutral-300 px-3 py-1 text-xs font-medium transition hover:bg-neutral-100"
+			title="Ctrl+S — {$t('editor.save_hint')}"
 			onclick={publish}
 		>
-			{$t('editor.publish')}
+			<span class="tb-icon">{@html svgIcon('save') ?? ''}</span>
+			{$t('editor.save_template')}
 		</button>
+		<!-- Point d'arrêt du nœud sélectionné — juste avant Déboguer (retour test 05) -->
+		{#if selectedNode}
+			<button
+				class="tb-btn rounded-lg border px-3 py-1 text-xs font-medium transition {breakpoints.has(
+					selectedNode.id
+				)
+					? 'border-red-300 bg-red-50 text-red-700'
+					: 'border-neutral-300 hover:bg-neutral-100'}"
+				title={$t('debug.breakpoint')}
+				onclick={() => selectedNode && toggleBreakpoint(selectedNode.id)}
+			>
+				● {$t('debug.breakpoint')}
+			</button>
+		{/if}
 		{#if debugging}
 			<button
-				class="rounded-lg border border-neutral-300 px-3 py-1 text-xs font-medium transition hover:bg-neutral-100"
+				class="tb-btn rounded-lg border border-neutral-300 px-3 py-1 text-xs font-medium transition hover:bg-neutral-100"
 				onclick={stopDebug}
 			>
 				⏹ {$t('debug.stop')}
 			</button>
 		{:else}
 			<button
-				class="rounded-lg border border-neutral-300 px-3 py-1 text-xs font-medium transition hover:bg-neutral-100"
+				class="tb-btn rounded-lg border border-neutral-300 px-3 py-1 text-xs font-medium transition hover:bg-neutral-100"
 				title={$t('debug.title')}
 				onclick={startDebug}
 			>
-				🐞 {$t('debug.start')}
+				<span class="tb-icon">{@html svgIcon('bug') ?? ''}</span>
+				{$t('debug.start')}
 			</button>
 		{/if}
 		<button
-			class="rounded-lg bg-indigo-600 px-3.5 py-1 text-xs font-medium text-white transition hover:bg-indigo-500 disabled:opacity-40"
+			class="tb-btn rounded-lg bg-indigo-600 px-3.5 py-1 text-xs font-medium text-white transition hover:bg-indigo-500 disabled:opacity-40"
 			title="Ctrl+Entrée"
 			disabled={debugging}
 			onclick={run}
 		>
-			▶ {$t('editor.run')}
+			<span class="tb-icon">{@html svgIcon('play') ?? ''}</span>
+			{$t('editor.run')}
 		</button>
 
 		<!-- Annuler / rétablir : un seul jeu, tout en haut à droite (retour test 03) -->
@@ -968,33 +1154,49 @@
 				</div>
 			</div>
 
-			<!-- Inspecteur : nœud sélectionné OU pipeline -->
-			{#if selectedNode}
-				<!-- {#key} : un nœud = une instance d'inspecteur, pour que les commits
-				     différés de CodeEditor restent liés au bon nœud. -->
-				{#key selectedNode.id}
-					<NodeProperties
-						node={selectedNode}
-						onRemove={removeSelected}
-						onChange={() => {
-							markDirty();
-							if (selectedNode) editorApi?.refreshNode(selectedNode.id);
-						}}
-						breakpoint={breakpoints.has(selectedNode.id)}
-						onToggleBreakpoint={() => selectedNode && toggleBreakpoint(selectedNode.id)}
-						pinnedInput={pinnedInputs[selectedNode.id] ?? null}
-						onRunNode={(opts) => selectedNode && runNode(selectedNode.id, opts)}
-						onChangeType={(type) => selectedNode && changeNodeType(selectedNode.id, type)}
-						currentTemplateId={templateId ?? null}
-					/>
-				{/key}
-			{:else}
-				<div class="flex w-72 flex-col overflow-auto border-l border-neutral-200 bg-white p-3">
-					<p class="mb-3 text-xs text-neutral-400">{$t('editor.inspector_hint')}</p>
-					{#if templateId}
-						<TriggersPanel {templateId} />
-					{/if}
-				</div>
+			<!-- Panneau droit (retour test 05) : toujours visible, rabattable.
+			     La gouttière reste pour le rouvrir. -->
+			<button
+				class="flex w-6 shrink-0 items-center justify-center border-l border-neutral-200 bg-white text-neutral-400 transition hover:bg-neutral-50 hover:text-neutral-700"
+				title={inspectorCollapsed ? $t('editor.inspector_expand') : $t('editor.inspector_collapse')}
+				onclick={() => (inspectorCollapsed = !inspectorCollapsed)}
+			>
+				{inspectorCollapsed ? '‹' : '›'}
+			</button>
+			{#if !inspectorCollapsed}
+				{#if selectedNode}
+					{#key selectedNode.id}
+						<NodeInspector
+							node={selectedNode}
+							onChange={() => {
+								markDirty();
+								if (selectedNode) editorApi?.refreshNode(selectedNode.id);
+							}}
+							breakpoint={breakpoints.has(selectedNode.id)}
+							onToggleBreakpoint={() => selectedNode && toggleBreakpoint(selectedNode.id)}
+							onRemove={removeSelected}
+							onOpenConfig={() => {
+								drawerTab = 'config';
+								drawerOpen = true;
+							}}
+							templateId={templateId ?? null}
+							{templateVars}
+							onVarsChange={(next) => {
+								templateVars = next;
+								markDirty();
+							}}
+							onTest={(opts) => selectedNode && testNode(selectedNode.id, opts)}
+						/>
+					{/key}
+				{:else}
+					<!-- Sans sélection : vue pipeline (planification), toujours accessible -->
+					<div class="flex w-72 shrink-0 flex-col overflow-auto border-l border-neutral-200 bg-white p-3">
+						<p class="mb-3 text-xs text-neutral-400">{$t('editor.inspector_hint')}</p>
+						{#if templateId}
+							<TriggersPanel {templateId} />
+						{/if}
+					</div>
+				{/if}
 			{/if}
 		</div>
 
@@ -1011,6 +1213,18 @@
 	<!-- Drawer bas : console + historique -->
 	<div class="border-t border-neutral-200 bg-white">
 		<div class="flex items-center gap-1 px-2 py-1">
+			<button
+				class="rounded px-2 py-0.5 text-xs {drawerOpen && drawerTab === 'config'
+					? 'bg-indigo-100 font-medium text-indigo-700'
+					: 'text-neutral-400 hover:text-neutral-600'}"
+				onclick={() => {
+					const wasOpenHere = drawerOpen && drawerTab === 'config';
+					drawerTab = 'config';
+					drawerOpen = !wasOpenHere;
+				}}
+			>
+				⚙ {$t('editor.config_tab')}
+			</button>
 			<button
 				class="rounded px-2 py-0.5 text-xs {drawerOpen && drawerTab === 'console'
 					? 'bg-neutral-100 font-medium'
@@ -1047,7 +1261,7 @@
 			</button>
 			<div class="flex-1"></div>
 			{#if watching}
-				<span class="font-mono text-[10px] text-neutral-400">{watching.slice(0, 8)}</span>
+				<span class="font-mono text-xs text-neutral-400">{watching.slice(0, 8)}</span>
 			{/if}
 			<button
 				class="px-2 text-xs text-neutral-400 hover:text-neutral-600"
@@ -1058,28 +1272,49 @@
 		</div>
 
 		{#if drawerOpen}
-			<div class="h-56 overflow-auto border-t border-neutral-100">
-				{#if drawerTab === 'console'}
+			<div class="overflow-auto border-t border-neutral-100 {drawerTab === 'config'
+				? 'h-80'
+				: 'h-56'}">
+				{#if drawerTab === 'config'}
+					{#if selectedNode}
+						{#key selectedNode.id}
+							<NodeProperties
+								node={selectedNode}
+								layout="bottom"
+								onChange={() => {
+									markDirty();
+									if (selectedNode) editorApi?.refreshNode(selectedNode.id);
+								}}
+								pinnedInput={pinnedInputs[selectedNode.id] ?? null}
+								onRunNode={(opts) => selectedNode && runNode(selectedNode.id, opts)}
+								onChangeType={(type) => selectedNode && changeNodeType(selectedNode.id, type)}
+								currentTemplateId={templateId ?? null}
+							/>
+						{/key}
+					{:else}
+						<p class="p-6 text-center text-sm text-neutral-400">{$t('editor.config_pick')}</p>
+					{/if}
+				{:else if drawerTab === 'console'}
 					<div class="flex h-full flex-col bg-zinc-900">
 						<!-- Filtres : gravité + nœud (échelle zinc = terminal sombre constant) -->
 						<div class="flex items-center gap-2 border-b border-zinc-800 px-3 py-1">
 							<select
 								bind:value={logLevelFilter}
-								class="rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] text-zinc-300 focus:outline-none"
+								class="rounded bg-zinc-800 px-1.5 py-0.5 text-xs text-zinc-300 focus:outline-none"
 							>
 								<option value="all">{$t('console.all')}</option>
 								<option value="errors">{$t('console.errors_only')}</option>
 							</select>
 							<select
 								bind:value={logNodeFilter}
-								class="rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] text-zinc-300 focus:outline-none"
+								class="rounded bg-zinc-800 px-1.5 py-0.5 text-xs text-zinc-300 focus:outline-none"
 							>
 								<option value="">{$t('console.all_nodes')}</option>
 								{#each logNodeIds as id (id)}
 									<option value={id}>{id}</option>
 								{/each}
 							</select>
-							<span class="text-[10px] text-zinc-500">
+							<span class="text-xs text-zinc-500">
 								{visibleLines.length} / {(logs?.lines ?? []).length}
 							</span>
 						</div>
@@ -1115,7 +1350,7 @@
 						{:else}
 							{@const preview = previews[selectedNode.id]}
 							{@const columns = previewColumns(preview)}
-							<p class="mb-2 text-[11px] text-neutral-400">
+							<p class="mb-2 text-xs text-neutral-400">
 								<span class="font-medium text-neutral-600">{selectedNode.label}</span>
 								· {preview.rows.length}
 								{preview.rows.length === 1 ? $t('canvas.row') : $t('canvas.rows')}
@@ -1127,7 +1362,7 @@
 								<table class="w-full text-xs">
 									<thead>
 										<tr
-											class="border-b border-neutral-200 text-left text-[10px] text-neutral-400 uppercase"
+											class="border-b border-neutral-200 text-left text-xs text-neutral-400 uppercase"
 										>
 											{#if columns.length > 0}
 												{#each columns as column (column)}
@@ -1215,5 +1450,18 @@
 	.editor-canvas :global(> div) {
 		width: 100%;
 		height: 100%;
+	}
+	/* Boutons de la barre d'outils : icône SVG alignée avec le texte (retour 05) */
+	.tb-btn {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.3rem;
+	}
+	.tb-icon {
+		display: inline-flex;
+	}
+	.tb-icon :global(svg) {
+		width: 14px;
+		height: 14px;
 	}
 </style>

@@ -356,6 +356,10 @@ pub struct ExecOptions {
     pub version: Option<i32>,
     pub variables: HashMap<String, String>,
     pub target: Option<NodeTarget>,
+    /// Mode test (retour test 04) : écritures simulées (dry-run).
+    pub dry_run: bool,
+    /// Verbosité des logs (0 normal, 1 détaillé, 2 max).
+    pub verbosity: u32,
 }
 
 impl ExecOptions {
@@ -384,6 +388,8 @@ pub async fn start_execution(
         version,
         variables,
         target,
+        dry_run,
+        verbosity,
     } = opts;
 
     let pool = state.pool()?;
@@ -473,6 +479,8 @@ pub async fn start_execution(
         target_input_json: target
             .and_then(|t| t.input_json)
             .unwrap_or_default(),
+        dry_run,
+        verbosity,
         resume: false,
     };
 
@@ -552,6 +560,8 @@ pub async fn build_debug_request(
         sub_templates,
         target_node_id: String::new(),
         target_input_json: String::new(),
+        dry_run: false,
+        verbosity: 0,
         resume: false,
     })
 }

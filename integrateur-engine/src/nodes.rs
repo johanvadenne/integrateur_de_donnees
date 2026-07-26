@@ -34,6 +34,18 @@ pub struct NodeEnv {
     pub upstream_input: std::sync::Arc<Batch>,
     /// Profondeur d'imbrication (garde anti-récursion infinie)
     pub depth: u32,
+    /// Mode test (retour test 04) : les connecteurs en écriture ne modifient
+    /// rien — ils laissent passer leurs lignes d'entrée telles quelles.
+    pub dry_run: bool,
+}
+
+/// Un nœud connecteur qui écrit dans une destination externe ? (dispatch du
+/// dry-run et des logs de test). `file_write` écrit toujours ; les connecteurs
+/// tabulaires écrivent quand `operation == "write"`.
+pub fn is_write_connector(node_type: &str, config: &Value) -> bool {
+    node_type == "connector/file_write"
+        || (node_type.starts_with("connector/")
+            && config.get("operation").and_then(Value::as_str) == Some("write"))
 }
 
 /// Exécute un nœud. `config` a déjà les variables résolues.
@@ -55,6 +67,12 @@ pub async fn execute(
     } else {
         inputs
     };
+    // Mode test (retour test 04) : une écriture ne modifie rien, les lignes
+    // passent telles quelles (le log « écriture simulée » est émis par
+    // l'orchestrateur, qui a l'émetteur d'événements).
+    if env.dry_run && is_write_connector(node_type, config) {
+        return Ok(single("output", main_input(inputs)));
+    }
     match node_type {
         // Sources de test
         "input/inline" => inline_input(config),
@@ -423,6 +441,54 @@ mod tests {
         assert!(write_mapping(&json!({ "operation": "write", "mapping": mapping })).is_some());
     }
 
+    #[test]
+    fn detects_write_connectors() {
+        // file_write écrit toujours ; les tabulaires en operation=write.
+        assert!(is_write_connector("connector/file_write", &json!({})));
+        assert!(is_write_connector(
+            "connector/postgresql",
+            &json!({ "operation": "write" })
+        ));
+        assert!(!is_write_connector(
+            "connector/postgresql",
+            &json!({ "operation": "read" })
+        ));
+        assert!(!is_write_connector("transform/filter", &json!({})));
+    }
+
+    #[tokio::test]
+    async fn dry_run_skips_write() {
+        // En mode test, une écriture fichier ne crée rien et laisse passer les lignes.
+        let dir = std::env::temp_dir().join(format!("dryrun-{}", uuid_like()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut env = env();
+        env.data_dir = dir.to_string_lossy().into_owned();
+        env.dry_run = true;
+        let config = json!({ "path": "out.csv", "format": "csv" });
+        let rows = vec![json!({ "a": 1 }), json!({ "a": 2 })];
+        let out = execute(
+            "connector/file_write",
+            &config,
+            &HashMap::from([("input".to_string(), rows)]),
+            &env,
+        )
+        .await
+        .unwrap();
+        assert_eq!(out["output"].len(), 2, "les lignes passent telles quelles");
+        assert!(
+            !dir.join("out.csv").exists(),
+            "aucun fichier écrit en mode test"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn uuid_like() -> u128 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    }
+
     fn env() -> NodeEnv {
         NodeEnv {
             parallelism: 4,
@@ -436,6 +502,7 @@ mod tests {
             variables: std::sync::Arc::new(HashMap::new()),
             upstream_input: std::sync::Arc::new(Vec::new()),
             depth: 0,
+        dry_run: false,
         }
     }
 

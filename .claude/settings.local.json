@@ -1,0 +1,8 @@
+{
+  "permissions": {
+    "allow": [
+      "PowerShell(cd \"c:\\\\Users\\\\johan\\\\Desktop\\\\DEV\\\\integrateur_de_donnees\\\\integrateur-frontend\"; $o = npm run check 2>&1 | Out-String; \\($o -split \"`n\" | Where-Object { $_ -match \"COMPLETED|Error |error \" } | Select-Object -Last 6\\) -join \"`n\"; cd src\\\\lib\\\\i18n; $fr = \\(Get-Content fr.json -Raw | ConvertFrom-Json\\).PSObject.Properties.Name; $en = \\(Get-Content en.json -Raw | ConvertFrom-Json\\).PSObject.Properties.Name; \"diff: [$\\(\\($fr | Where-Object { $_ -notin $en }\\) -join ','\\)] [$\\(\\($en | Where-Object { $_ -notin $fr }\\) -join ','\\)]\")",
+      "PowerShell(& \"c:\\\\Users\\\\johan\\\\Desktop\\\\DEV\\\\integrateur_de_donnees\\\\integrateur-deploy\\\\dev-start.ps1\" 2>&1)"
+    ]
+  }
+}

@@ -52,6 +52,8 @@ async fn pipeline_executes_end_to_end() {
         sub_templates: HashMap::new(),
         target_node_id: String::new(),
         target_input_json: String::new(),
+        dry_run: false,
+        verbosity: 0,
         resume: false,
     };
 
@@ -126,6 +128,8 @@ async fn javascript_node_runs_sandboxed() {
         sub_templates: HashMap::new(),
         target_node_id: String::new(),
         target_input_json: String::new(),
+        dry_run: false,
+        verbosity: 0,
         resume: false,
     };
 
@@ -190,6 +194,8 @@ async fn python_node_runs_sandboxed() {
         sub_templates: HashMap::new(),
         target_node_id: String::new(),
         target_input_json: String::new(),
+        dry_run: false,
+        verbosity: 0,
         resume: false,
     };
 
@@ -263,6 +269,8 @@ async fn plugin_node_runs_sandboxed() {
         sub_templates: HashMap::new(),
         target_node_id: String::new(),
         target_input_json: String::new(),
+        dry_run: false,
+        verbosity: 0,
         resume: false,
     };
 
@@ -353,6 +361,8 @@ async fn csv_to_json_pipeline() {
         sub_templates: HashMap::new(),
         target_node_id: String::new(),
         target_input_json: String::new(),
+        dry_run: false,
+        verbosity: 0,
         resume: false,
     };
 

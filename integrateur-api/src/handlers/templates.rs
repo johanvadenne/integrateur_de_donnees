@@ -114,6 +114,43 @@ pub async fn list(
     Ok(HttpResponse::Ok().json(Page::new(items, total, &query.page)))
 }
 
+/// GET /api/templates/{id}/callers — viewer+. Templates du workspace dont la
+/// dernière version référence CE template via un nœud `pipeline/call` (onglet
+/// Dépendances, retour test 04 : « qui appelle ce template »).
+pub async fn callers(
+    state: web::Data<AppState>,
+    user: AuthUser,
+    path: web::Path<Uuid>,
+) -> Result<HttpResponse, AppError> {
+    let pool = state.pool()?;
+    let template_id = path.into_inner();
+    let (ws_id, _project_id, _role) =
+        rbac::require_template(pool, template_id, user.0.sub, WsRole::Viewer).await?;
+
+    let rows: Vec<(Value,)> = sqlx::query_as(
+        "SELECT to_jsonb(x) FROM (
+            SELECT t.id, t.name, p.name AS project_name
+            FROM templates t
+            JOIN projects p ON p.id = t.project_id
+            JOIN LATERAL (
+                SELECT content FROM template_versions v
+                WHERE v.template_id = t.id ORDER BY v.version_number DESC LIMIT 1
+            ) v ON true
+            WHERE p.workspace_id = $2 AND t.deleted_at IS NULL AND t.id <> $1
+              AND v.content->'nodes' @> jsonb_build_array(
+                    jsonb_build_object('type', 'pipeline/call',
+                                       'config', jsonb_build_object('template_id', $1::text)))
+            ORDER BY t.name
+        ) x",
+    )
+    .bind(template_id)
+    .bind(ws_id)
+    .fetch_all(pool)
+    .await?;
+    let items: Vec<Value> = rows.into_iter().map(|(v,)| v).collect();
+    Ok(HttpResponse::Ok().json(items))
+}
+
 /// GET /api/workspaces/{id}/templates — viewer+. Liste légère (id, nom, projet)
 /// de tous les templates du workspace, pour les sélecteurs (planification…).
 pub async fn list_workspace(
@@ -135,6 +172,49 @@ pub async fn list_workspace(
         ) x",
     )
     .bind(ws_id)
+    .fetch_all(pool)
+    .await?;
+    let items: Vec<Value> = rows.into_iter().map(|(v,)| v).collect();
+    Ok(HttpResponse::Ok().json(items))
+}
+
+/// GET /api/projects/{id}/templates/overview — viewer+. Vue tableau enrichie
+/// (retour test 05) : chaque pipeline avec ses statistiques d'exécution
+/// (total / réussites / échecs / dernière exécution) pour l'accueil Studio.
+pub async fn overview(
+    state: web::Data<AppState>,
+    user: AuthUser,
+    path: web::Path<Uuid>,
+) -> Result<HttpResponse, AppError> {
+    let pool = state.pool()?;
+    let project_id = path.into_inner();
+    let ws_id = rbac::ws_of_project(pool, project_id).await?;
+    rbac::require_ws(pool, ws_id, user.0.sub, WsRole::Viewer).await?;
+
+    let rows: Vec<(Value,)> = sqlx::query_as(
+        "SELECT to_jsonb(x) FROM (
+            SELECT t.id, t.name, t.description, t.tags, t.current_version,
+                   t.created_at, t.updated_at,
+                   EXISTS(SELECT 1 FROM triggers tr WHERE tr.template_id = t.id
+                          AND tr.trigger_type = 'webhook' AND tr.enabled) AS published,
+                   COALESCE(e.total, 0)   AS total_executions,
+                   COALESCE(e.ok, 0)      AS success_count,
+                   COALESCE(e.ko, 0)      AS error_count,
+                   e.last_execution_at
+            FROM templates t
+            LEFT JOIN (
+                SELECT template_id,
+                       count(*)                                  AS total,
+                       count(*) FILTER (WHERE status = 'success') AS ok,
+                       count(*) FILTER (WHERE status = 'error')   AS ko,
+                       max(created_at)                            AS last_execution_at
+                FROM executions GROUP BY template_id
+            ) e ON e.template_id = t.id
+            WHERE t.project_id = $1 AND t.deleted_at IS NULL
+            ORDER BY t.updated_at DESC
+        ) x",
+    )
+    .bind(project_id)
     .fetch_all(pool)
     .await?;
     let items: Vec<Value> = rows.into_iter().map(|(v,)| v).collect();
@@ -344,10 +424,12 @@ pub async fn list_versions(
             .fetch_one(pool)
             .await?;
     let items: Vec<TemplateVersionMeta> = sqlx::query_as(
-        "SELECT id, template_id, version_number, schema_version, commit_message, author_id,
-                hash_sha256, created_at
-         FROM template_versions WHERE template_id = $1
-         ORDER BY version_number DESC LIMIT $2 OFFSET $3",
+        "SELECT tv.id, tv.template_id, tv.version_number, tv.schema_version, tv.commit_message,
+                tv.author_id, u.display_name AS author_name, tv.hash_sha256, tv.created_at
+         FROM template_versions tv
+         LEFT JOIN users u ON u.id = tv.author_id
+         WHERE tv.template_id = $1
+         ORDER BY tv.version_number DESC LIMIT $2 OFFSET $3",
     )
     .bind(template_id)
     .bind(query.limit())

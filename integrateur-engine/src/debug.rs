@@ -140,6 +140,7 @@ pub async fn debug_run(
             variables: variables.clone(),
             upstream_input: Arc::new(Vec::new()),
             depth: 0,
+        dry_run: false,
         };
 
         emitter
@@ -316,6 +317,8 @@ mod tests {
             plugins: HashMap::new(),
             sub_templates: HashMap::new(),
             target_node_id: String::new(),
+            dry_run: false,
+            verbosity: 0,
             checkpoint_enabled: false,
             resume: false,
         }

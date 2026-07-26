@@ -15,7 +15,21 @@
 	import { currentWorkspace } from '$lib/stores/context';
 	import ConnectionFormModal from './ConnectionFormModal.svelte';
 
-	let { node, onChange }: { node: PipelineNode; onChange: () => void } = $props();
+	// `section` (retour test 05) : n'affiche qu'un sous-onglet à la fois.
+	// 'all' = tout empilé (compat panneau latéral).
+	let {
+		node,
+		onChange,
+		section = 'all'
+	}: {
+		node: PipelineNode;
+		onChange: () => void;
+		section?: 'all' | 'connection' | 'io' | 'mapping';
+	} = $props();
+
+	const showConn = $derived(section === 'all' || section === 'connection');
+	const showIo = $derived(section === 'all' || section === 'io');
+	const showMap = $derived(section === 'all' || section === 'mapping');
 
 	interface Column {
 		name: string;
@@ -139,12 +153,60 @@
 		return profile.byId ? String(table.id ?? '') : table.name;
 	}
 
-	const currentColumns = $derived.by((): Column[] => {
+	// Colonnes détectées EN DIRECT pour la table courante (introspection).
+	const liveColumns = $derived.by((): Column[] => {
 		if (!schema || !tableValue) return [];
 		const all = [...schema.tables, ...schema.views];
 		const match = all.find((tbl) => tableOption(tbl) === tableValue);
 		return match?.columns ?? [];
 	});
+
+	// Schéma FIGÉ dans le nœud (retour test 04) : immuable après création. Un
+	// ajout de colonnes en base n'est répercuté qu'au « Rafraîchir le schéma ».
+	type FrozenSchema = { table: string; columns: Column[] };
+	const frozen = $derived((cfg.__schema as FrozenSchema | undefined) ?? null);
+	// Colonnes de référence = figées si dispo, sinon direct (1re configuration).
+	const currentColumns = $derived<Column[]>(
+		frozen && frozen.table === tableValue ? frozen.columns : liveColumns
+	);
+
+	// Fige le schéma la 1re fois qu'une table est choisie (ou si elle change).
+	$effect(() => {
+		const cols = liveColumns;
+		if (cols.length > 0 && tableValue && frozen?.table !== tableValue) {
+			node.config.__schema = { table: tableValue, columns: cols };
+			rev += 1;
+			onChange();
+		}
+	});
+
+	// Colonnes apparues en base depuis le figeage → ignorées jusqu'au rafraîchi.
+	const addedColumns = $derived(
+		frozen && frozen.table === tableValue
+			? liveColumns.filter((c) => !frozen.columns.some((f) => f.name === c.name)).map((c) => c.name)
+			: []
+	);
+
+	function refreshSchema() {
+		if (!tableValue || liveColumns.length === 0) return;
+		node.config.__schema = { table: tableValue, columns: liveColumns };
+		delete node.config.columns; // la sélection peut ne plus être valide
+		rev += 1;
+		onChange();
+	}
+
+	// Colonnes à lire (config.columns) ; absent = toutes.
+	const selectedColumns = $derived((cfg.columns as string[] | undefined) ?? null);
+	function toggleColumn(name: string, on: boolean) {
+		const all = currentColumns.map((c) => c.name);
+		const base = selectedColumns ?? all;
+		const next = on ? [...new Set([...base, name])] : base.filter((c) => c !== name);
+		// Tout coché → on retire config.columns (= toutes les colonnes).
+		set('columns', next.length >= all.length ? undefined : next);
+	}
+	function isColumnRead(name: string): boolean {
+		return selectedColumns === null || selectedColumns.includes(name);
+	}
 
 	function pickSource(value: string) {
 		node.config.__source = value;
@@ -263,33 +325,40 @@
 
 <div class="space-y-3 text-xs">
 	<!-- Connexion : sélectionner une existante ou en créer une -->
-	<div>
-		<span class="mb-1 block text-neutral-600">{$t('cx.connection')}</span>
-		<div class="flex gap-1">
-			<select
-				value={connId}
-				onchange={(e) => set('connection_id', e.currentTarget.value)}
-				class="min-w-0 flex-1 rounded-lg border border-neutral-200 px-2 py-1.5 focus:border-neutral-400 focus:outline-none"
-			>
-				<option value="">{$t('cx.pick_connection')}</option>
-				{#each connections as connection (connection.id)}
-					<option value={connection.id}>{connection.name}</option>
-				{/each}
-			</select>
-			<button
-				class="shrink-0 rounded-lg border border-neutral-200 px-2 py-1.5 text-neutral-600 transition hover:bg-neutral-50"
-				title={$t('cx.new_connection')}
-				onclick={() => (formOpen = true)}
-			>
-				＋
-			</button>
+	{#if showConn}
+		<div>
+			<span class="mb-1 block text-neutral-600">{$t('cx.connection')}</span>
+			<div class="flex gap-1">
+				<select
+					value={connId}
+					onchange={(e) => set('connection_id', e.currentTarget.value)}
+					class="min-w-0 flex-1 rounded-lg border border-neutral-200 px-2 py-1.5 focus:border-neutral-400 focus:outline-none"
+				>
+					<option value="">{$t('cx.pick_connection')}</option>
+					{#each connections as connection (connection.id)}
+						<option value={connection.id}>{connection.name}</option>
+					{/each}
+				</select>
+				<button
+					class="shrink-0 rounded-lg border border-neutral-200 px-2 py-1.5 text-neutral-600 transition hover:bg-neutral-50"
+					title={$t('cx.new_connection')}
+					onclick={() => (formOpen = true)}
+				>
+					＋
+				</button>
+			</div>
+			{#if connections.length === 0}
+				<p class="mt-1 text-neutral-400">{$t('cx.no_connection')}</p>
+			{/if}
 		</div>
-		{#if connections.length === 0}
-			<p class="mt-1 text-neutral-400">{$t('cx.no_connection')}</p>
-		{/if}
-	</div>
+	{/if}
+
+	{#if (showIo || showMap) && !connId}
+		<p class="text-neutral-400">{$t('cx.pick_connection_first')}</p>
+	{/if}
 
 	{#if connId}
+			{#if showIo}
 		{#if introspectState === 'loading'}
 			<p class="animate-pulse text-neutral-400">{$t('cx.detecting')}</p>
 		{:else if introspectState === 'unavailable'}
@@ -386,23 +455,48 @@
 					{/if}
 				</label>
 
-				<!-- Aperçu des colonnes détectées -->
+				<!-- Colonnes à lire : choix depuis le schéma FIGÉ (immuable) -->
 				{#if currentColumns.length > 0}
-					<div class="rounded-lg border border-neutral-100 bg-neutral-50 p-2">
-						<p class="mb-1 text-[10px] font-medium tracking-wide text-neutral-400 uppercase">
-							{$t('cx.columns')} ({currentColumns.length})
-						</p>
+					<div class="space-y-1.5 rounded-lg border border-neutral-100 bg-neutral-50 p-2">
+						<div class="flex items-center justify-between">
+							<p class="text-xs font-medium tracking-wide text-neutral-400 uppercase">
+								{$t('cx.read_columns')} ({(selectedColumns ?? currentColumns.map((c) => c.name))
+									.length}/{currentColumns.length})
+							</p>
+							<button
+								class="text-xs text-neutral-400 underline hover:text-neutral-600"
+								title={$t('cx.refresh_schema_hint')}
+								onclick={refreshSchema}
+							>
+								↻ {$t('cx.refresh_schema')}
+							</button>
+						</div>
 						<div class="flex flex-wrap gap-1">
 							{#each currentColumns as col (col.name)}
-								<span
-									class="rounded bg-white px-1.5 py-0.5 text-[10px] text-neutral-600"
+								<label
+									class="flex items-center gap-1 rounded bg-white px-1.5 py-0.5 text-xs {isColumnRead(
+										col.name
+									)
+										? 'text-neutral-700'
+										: 'text-neutral-300'}"
 									title={col.type}
 								>
+									<input
+										type="checkbox"
+										checked={isColumnRead(col.name)}
+										onchange={(e) => toggleColumn(col.name, e.currentTarget.checked)}
+									/>
 									{col.name}
 									<span class="text-neutral-400">{col.type}</span>
-								</span>
+								</label>
 							{/each}
 						</div>
+						{#if addedColumns.length > 0}
+							<p class="rounded bg-amber-50 px-2 py-1 text-xs text-amber-800">
+								{addedColumns.length}
+								{$t('cx.schema_stale')}
+							</p>
+						{/if}
 					</div>
 				{/if}
 			{/if}
@@ -504,70 +598,6 @@
 					{/if}
 				</div>
 
-				<!-- Association des colonnes : automatique ou mappée -->
-				{#if currentColumns.length > 0}
-					{#if !mappingActive}
-						<div class="flex items-center justify-between gap-2">
-							<p class="text-neutral-400">{$t('cx.map_auto')}</p>
-							<button
-								class="shrink-0 rounded-lg border border-neutral-200 px-2 py-1 transition hover:bg-neutral-50"
-								onclick={enableMapping}
-							>
-								{$t('cx.map_custom')}
-							</button>
-						</div>
-					{:else}
-						<div class="space-y-1 rounded-lg border border-neutral-100 bg-neutral-50 p-2">
-							<div class="mb-1 flex items-center justify-between">
-								<p class="text-[10px] font-medium tracking-wide text-neutral-400 uppercase">
-									{$t('cx.mapping')}
-								</p>
-								<button
-									class="text-[10px] text-neutral-400 underline hover:text-neutral-600"
-									onclick={() => set('mapping', undefined)}
-								>
-									{$t('cx.map_reset')}
-								</button>
-							</div>
-							{#each currentColumns as col (col.name)}
-								{@const entry = mapEntry(col.name)}
-								<div class="flex items-center gap-1">
-									<span class="w-20 shrink-0 truncate font-mono" title="{col.name} : {col.type}">
-										{col.name}
-									</span>
-									<select
-										value={entry?.from ?? ''}
-										onchange={(e) => {
-											const from = e.currentTarget.value || null;
-											setMapEntry(col.name, from, from === 'field' ? col.name : '');
-										}}
-										class="w-24 shrink-0 rounded-lg border border-neutral-200 bg-white px-1 py-1"
-									>
-										<option value="">{$t('cx.map_ignore')}</option>
-										<option value="field">{$t('cx.map_field')}</option>
-										<option value="const">{$t('cx.map_const')}</option>
-									</select>
-									{#if entry}
-										<input
-											type="text"
-											value={String(entry.value ?? '')}
-											onchange={(e) =>
-												setMapEntry(
-													col.name,
-													entry.from,
-													entry.from === 'const'
-														? coerce(e.currentTarget.value)
-														: e.currentTarget.value
-												)}
-											class="min-w-0 flex-1 rounded-lg border border-neutral-200 bg-white px-2 py-1 font-mono"
-											placeholder={entry.from === 'field' ? $t('cx.map_field_ph') : $t('cx.map_const_ph')}
-										/>
-									{/if}
-								</div>
-							{/each}
-						</div>
-					{/if}
-				{/if}
 			{:else if writeTarget === 'procedure'}
 				<label class="block">
 					<span class="mb-1 block text-neutral-600">{$t('cx.tgt_procedure')}</span>
@@ -651,12 +681,83 @@
 
 		{#if schema}
 			<button
-				class="text-[10px] text-neutral-400 underline hover:text-neutral-600"
+				class="text-xs text-neutral-400 underline hover:text-neutral-600"
 				onclick={() => set('__manual', manualMode ? undefined : true)}
 			>
 				{manualMode ? $t('cx.use_detection') : $t('cx.use_manual')}
 			</button>
 		{/if}
+			{/if}
+			{#if showMap}
+				{#if operation === 'write' && writeTarget === 'table'}
+				<!-- Association des colonnes : automatique ou mappée -->
+				{#if currentColumns.length > 0}
+					{#if !mappingActive}
+						<div class="flex items-center justify-between gap-2">
+							<p class="text-neutral-400">{$t('cx.map_auto')}</p>
+							<button
+								class="shrink-0 rounded-lg border border-neutral-200 px-2 py-1 transition hover:bg-neutral-50"
+								onclick={enableMapping}
+							>
+								{$t('cx.map_custom')}
+							</button>
+						</div>
+					{:else}
+						<div class="space-y-1 rounded-lg border border-neutral-100 bg-neutral-50 p-2">
+							<div class="mb-1 flex items-center justify-between">
+								<p class="text-xs font-medium tracking-wide text-neutral-400 uppercase">
+									{$t('cx.mapping')}
+								</p>
+								<button
+									class="text-xs text-neutral-400 underline hover:text-neutral-600"
+									onclick={() => set('mapping', undefined)}
+								>
+									{$t('cx.map_reset')}
+								</button>
+							</div>
+							{#each currentColumns as col (col.name)}
+								{@const entry = mapEntry(col.name)}
+								<div class="flex items-center gap-1">
+									<span class="w-20 shrink-0 truncate font-mono" title="{col.name} : {col.type}">
+										{col.name}
+									</span>
+									<select
+										value={entry?.from ?? ''}
+										onchange={(e) => {
+											const from = e.currentTarget.value || null;
+											setMapEntry(col.name, from, from === 'field' ? col.name : '');
+										}}
+										class="w-24 shrink-0 rounded-lg border border-neutral-200 bg-white px-1 py-1"
+									>
+										<option value="">{$t('cx.map_ignore')}</option>
+										<option value="field">{$t('cx.map_field')}</option>
+										<option value="const">{$t('cx.map_const')}</option>
+									</select>
+									{#if entry}
+										<input
+											type="text"
+											value={String(entry.value ?? '')}
+											onchange={(e) =>
+												setMapEntry(
+													col.name,
+													entry.from,
+													entry.from === 'const'
+														? coerce(e.currentTarget.value)
+														: e.currentTarget.value
+												)}
+											class="min-w-0 flex-1 rounded-lg border border-neutral-200 bg-white px-2 py-1 font-mono"
+											placeholder={entry.from === 'field' ? $t('cx.map_field_ph') : $t('cx.map_const_ph')}
+										/>
+									{/if}
+								</div>
+							{/each}
+						</div>
+					{/if}
+				{/if}
+				{:else}
+					<p class="text-neutral-400">{$t('cx.mapping_hint')}</p>
+				{/if}
+			{/if}
 	{/if}
 </div>
 

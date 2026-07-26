@@ -143,7 +143,7 @@
 							{#if keyDescription(key)}
 								<p class="text-xs text-neutral-400">{keyDescription(key)}</p>
 							{/if}
-							<p class="font-mono text-[10px] text-neutral-300">{key}</p>
+							<p class="font-mono text-xs text-neutral-300">{key}</p>
 						</td>
 						<td class="px-4 py-2">
 							<input

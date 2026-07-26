@@ -1,6 +1,20 @@
 @import 'tailwindcss';
 
 /*
+ * Lisibilité (retour test 04) : les petites polices de l'app étaient jugées
+ * trop petites (bibliothèque de nœuds, entêtes…). On rehausse d'un cran les
+ * deux plus petits paliers de l'échelle Tailwind — tout `text-xs`/`text-sm`
+ * grandit d'un coup, sans toucher les vues. Les tailles absolues résiduelles
+ * (`text-[10px]`/`[11px]`) ont été remplacées par `text-xs`.
+ */
+@theme {
+	--text-xs: 0.8125rem; /* 13px (défaut 12) */
+	--text-xs--line-height: 1.35;
+	--text-sm: 0.9375rem; /* 15px (défaut 14) */
+	--text-sm--line-height: 1.45;
+}
+
+/*
  * Thème (T-109). Mode clair par défaut (spec §20.2). Le mode sombre est activé
  * par `data-theme="dark"` sur <html> (piloté par lib/stores/theme.ts).
  *

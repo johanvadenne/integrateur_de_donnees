@@ -1,2 +1,4 @@
-[2m2026-07-20T10:32:13.080886Z[0m [32m INFO[0m [2mintegrateur_engine[0m[2m:[0m runtime Wasmtime opérationnel
-[2m2026-07-20T10:32:13.081362Z[0m [32m INFO[0m [2mintegrateur_engine[0m[2m:[0m moteur gRPC en écoute sur 0.0.0.0:50051
+[2m2026-07-26T14:45:09.106517Z[0m [32m INFO[0m [2mintegrateur_engine[0m[2m:[0m runtime Wasmtime opérationnel
+[2m2026-07-26T14:45:09.107094Z[0m [32m INFO[0m [2mintegrateur_engine[0m[2m:[0m moteur gRPC en écoute sur 0.0.0.0:50051
+[2m2026-07-26T14:49:21.208682Z[0m [32m INFO[0m [2mintegrateur_engine::grpc[0m[2m:[0m exécution e7723dd6-7189-43b4-b87e-9cbf9074ac4a démarrée
+[2m2026-07-26T14:49:21.215112Z[0m [32m INFO[0m [2mintegrateur_engine::grpc[0m[2m:[0m exécution e7723dd6-7189-43b4-b87e-9cbf9074ac4a terminée

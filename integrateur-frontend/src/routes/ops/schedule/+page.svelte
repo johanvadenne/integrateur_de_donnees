@@ -49,8 +49,8 @@
 	/** Type de planification choisi ('' = personnalisé → builder). */
 	let presetId = $state('');
 
-	// Création de types de planification (retour test)
-	let presetsOpen = $state(false);
+	// Onglets : planifications actives / types réutilisables (retour test 04)
+	let tab = $state<'schedules' | 'presets'>('schedules');
 	let presetName = $state('');
 	let presetSpec = $state<Spec>({ trigger_type: 'cron', config: {} });
 
@@ -183,18 +183,41 @@
 			<h1 class="text-xl font-semibold">{$t('nav.schedule')}</h1>
 			<p class="mt-0.5 text-sm text-neutral-500">{$t('sched.subtitle')}</p>
 		</div>
-		<button
-			class="rounded-lg bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white transition hover:bg-indigo-500"
-			onclick={() => (creating = !creating)}
-		>
-			{creating ? $t('common.close') : `+ ${$t('sched.new')}`}
-		</button>
+		{#if tab === 'schedules'}
+			<button
+				class="rounded-lg bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white transition hover:bg-indigo-500"
+				onclick={() => (creating = !creating)}
+			>
+				{creating ? $t('common.close') : `+ ${$t('sched.new')}`}
+			</button>
+		{/if}
 	</div>
 
 	{#if error}
 		<p class="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>
 	{/if}
 
+	<!-- Onglets : planifications actives / types de planification réutilisables -->
+	<div class="flex gap-1 rounded-lg bg-neutral-100 p-0.5 text-sm">
+		<button
+			class="flex-1 rounded-md px-3 py-1.5 transition {tab === 'schedules'
+				? 'bg-white font-medium shadow-sm'
+				: 'text-neutral-500'}"
+			onclick={() => (tab = 'schedules')}
+		>
+			{$t('sched.tab_schedules')} ({schedules.length})
+		</button>
+		<button
+			class="flex-1 rounded-md px-3 py-1.5 transition {tab === 'presets'
+				? 'bg-white font-medium shadow-sm'
+				: 'text-neutral-500'}"
+			onclick={() => (tab = 'presets')}
+		>
+			{$t('sched.tab_presets')} ({presets.length})
+		</button>
+	</div>
+
+	{#if tab === 'schedules'}
 	{#if creating}
 		<div class="space-y-3 rounded-xl border border-neutral-200 bg-white p-4">
 			<label class="block text-sm">
@@ -242,57 +265,6 @@
 		</div>
 	{/if}
 
-	<!-- Types de planification réutilisables (retour test) -->
-	<div class="rounded-xl border border-neutral-200 bg-white">
-		<button
-			class="flex w-full items-center justify-between px-4 py-3 text-sm font-medium"
-			onclick={() => (presetsOpen = !presetsOpen)}
-		>
-			{$t('sched.presets_title')}
-			<span class="text-neutral-400">{presetsOpen ? '▾' : '▸'} ({presets.length})</span>
-		</button>
-		{#if presetsOpen}
-			<div class="space-y-3 border-t border-neutral-100 p-4">
-				<ul class="divide-y divide-neutral-50">
-					{#each presets as preset (preset.id)}
-						<li class="flex items-center gap-2 py-1.5 text-sm">
-							<span class="min-w-0 flex-1 truncate font-medium">{preset.name}</span>
-							<span class="text-xs text-neutral-500">
-								{cronToText(preset.expression, $t)}
-								<span class="font-mono text-neutral-400">({preset.expression})</span>
-							</span>
-							<button
-								class="text-neutral-300 hover:text-red-500"
-								title={$t('common.delete')}
-								onclick={() => removePreset(preset)}
-							>
-								✕
-							</button>
-						</li>
-					{:else}
-						<li class="py-2 text-center text-xs text-neutral-400">{$t('sched.preset_empty')}</li>
-					{/each}
-				</ul>
-				<div class="space-y-2 rounded-lg border border-neutral-200 p-3">
-					<input
-						type="text"
-						bind:value={presetName}
-						placeholder={$t('sched.preset_name')}
-						class="w-full rounded-lg border border-neutral-300 px-2 py-1.5 text-sm"
-					/>
-					<ScheduleBuilder bind:spec={presetSpec} />
-					<button
-						class="w-full rounded-lg bg-indigo-600 py-1.5 text-sm font-medium text-white transition hover:bg-indigo-500 disabled:opacity-40"
-						disabled={!presetName.trim()}
-						onclick={createPreset}
-					>
-						{$t('sched.preset_create')}
-					</button>
-				</div>
-			</div>
-		{/if}
-	</div>
-
 	<div class="overflow-hidden rounded-xl border border-neutral-200 bg-white">
 		<table class="w-full text-sm">
 			<thead>
@@ -313,7 +285,7 @@
 						</td>
 						<td class="px-4 py-2">
 							<span
-								class="mr-1 rounded px-1.5 py-0.5 text-[10px] font-medium tracking-wide uppercase {s.trigger_type ===
+								class="mr-1 rounded px-1.5 py-0.5 text-xs font-medium tracking-wide uppercase {s.trigger_type ===
 								'once'
 									? 'bg-violet-100 text-violet-700'
 									: 'bg-sky-100 text-sky-700'}"
@@ -366,6 +338,49 @@
 			</tbody>
 		</table>
 	</div>
+	{:else}
+		<!-- Onglet « Types de planification » : liste + création, toujours visible -->
+		<p class="text-sm text-neutral-500">{$t('sched.presets_help')}</p>
+		<div class="overflow-hidden rounded-xl border border-neutral-200 bg-white">
+			<ul class="divide-y divide-neutral-50">
+				{#each presets as preset (preset.id)}
+					<li class="flex items-center gap-2 px-4 py-2.5 text-sm">
+						<span class="min-w-0 flex-1 truncate font-medium">{preset.name}</span>
+						<span class="text-xs text-neutral-500">
+							{cronToText(preset.expression, $t)}
+							<span class="font-mono text-neutral-400">({preset.expression})</span>
+						</span>
+						<button
+							class="text-neutral-300 hover:text-red-500"
+							title={$t('common.delete')}
+							onclick={() => removePreset(preset)}
+						>
+							✕
+						</button>
+					</li>
+				{:else}
+					<li class="px-4 py-6 text-center text-sm text-neutral-400">{$t('sched.preset_empty')}</li>
+				{/each}
+			</ul>
+		</div>
+		<div class="space-y-2 rounded-xl border border-neutral-200 bg-white p-4">
+			<p class="text-sm font-medium">{$t('sched.preset_create')}</p>
+			<input
+				type="text"
+				bind:value={presetName}
+				placeholder={$t('sched.preset_name')}
+				class="w-full rounded-lg border border-neutral-300 px-2 py-1.5 text-sm"
+			/>
+			<ScheduleBuilder bind:spec={presetSpec} />
+			<button
+				class="rounded-lg bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white transition hover:bg-indigo-500 disabled:opacity-40"
+				disabled={!presetName.trim()}
+				onclick={createPreset}
+			>
+				{$t('sched.preset_create')}
+			</button>
+		</div>
+	{/if}
 </div>
 
 <Modal bind:open={editOpen} title={$t('sched.edit_title')}>

@@ -184,7 +184,7 @@
 				{:else}
 					{#each groups as [group, list] (group)}
 						<p
-							class="px-4 pt-2 pb-1 text-[10px] font-semibold tracking-wide text-neutral-400 uppercase"
+							class="px-4 pt-2 pb-1 text-xs font-semibold tracking-wide text-neutral-400 uppercase"
 						>
 							{group}
 						</p>
@@ -211,7 +211,7 @@
 				{/if}
 			</div>
 			<div
-				class="flex items-center gap-3 border-t border-neutral-100 px-4 py-1.5 text-[10px] text-neutral-400"
+				class="flex items-center gap-3 border-t border-neutral-100 px-4 py-1.5 text-xs text-neutral-400"
 			>
 				<span>↑↓ naviguer</span>
 				<span>⏎ ouvrir</span>

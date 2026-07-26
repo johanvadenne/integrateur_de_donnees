@@ -699,9 +699,10 @@ async fn pg_read(client: &tokio_postgres::Client, params: &Value) -> anyhow::Res
         query.to_string()
     } else if let Some(table) = params.get("table").and_then(Value::as_str) {
         let ident = quote_ident(table)?;
+        let cols = select_columns(params)?;
         match params.get("limit").and_then(Value::as_u64) {
-            Some(n) => format!("SELECT * FROM {ident} LIMIT {n}"),
-            None => format!("SELECT * FROM {ident}"),
+            Some(n) => format!("SELECT {cols} FROM {ident} LIMIT {n}"),
+            None => format!("SELECT {cols} FROM {ident}"),
         }
     } else {
         anyhow::bail!("operation read : config.query ou config.table requis");
@@ -786,6 +787,25 @@ async fn pg_write(
     Ok(single(rows))
 }
 
+/// Liste de colonnes pour un `SELECT` : `*` par défaut, ou la sélection
+/// `config.columns` (tableau de noms, retour test 04) quotée contre l'injection.
+/// Sélection vide ou absente → `*`.
+pub(crate) fn select_columns(params: &Value) -> anyhow::Result<String> {
+    match params.get("columns").and_then(Value::as_array) {
+        Some(cols) if !cols.is_empty() => {
+            let list = cols
+                .iter()
+                .filter_map(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .map(quote_ident)
+                .collect::<anyhow::Result<Vec<_>>>()?
+                .join(", ");
+            Ok(if list.is_empty() { "*".to_string() } else { list })
+        }
+        _ => Ok("*".to_string()),
+    }
+}
+
 /// Valide et quote un identifiant SQL (`table`, `schema.table`, colonne) —
 /// seul rempart contre l'injection via les identifiants, les valeurs passant
 /// par des paramètres liés.
@@ -811,6 +831,19 @@ pub(crate) fn quote_ident(raw: &str) -> anyhow::Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn select_columns_default_and_subset() {
+        use serde_json::json;
+        assert_eq!(select_columns(&json!({})).unwrap(), "*");
+        assert_eq!(select_columns(&json!({ "columns": [] })).unwrap(), "*");
+        assert_eq!(
+            select_columns(&json!({ "columns": ["nom", "age"] })).unwrap(),
+            "\"nom\", \"age\""
+        );
+        // Identifiant invalide → rejeté (anti-injection)
+        assert!(select_columns(&json!({ "columns": ["a; DROP"] })).is_err());
+    }
 
     #[test]
     fn sql_literals_are_escaped() {
