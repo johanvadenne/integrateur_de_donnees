@@ -18,6 +18,7 @@
 | [11-plan-tests-api.md](11-plan-tests-api.md) | **Plan de tests API** : auth/sécurité/RBAC + handlers/données (cas [U]/[DB]/[gRPC], non-régressions) |
 | [12-plan-tests-moteur.md](12-plan-tests-moteur.md) | **Plan de tests moteur** : cœur/transfo (property/métamorphique/fuzz) + connecteurs/scripts/sandbox/gRPC |
 | [13-plan-tests-frontend.md](13-plan-tests-frontend.md) | **Plan de tests frontend** : unitaire Vitest + composant + E2E Playwright + a11y |
+| [14-ux-disposition.md](14-ux-disposition.md) | **UX / mise en page** : pourquoi la disposition paraît maladroite + système à mettre en place |
 | [03-performance.md](03-performance.md) | Débit, mémoire, connexions, front |
 | [04-autres.md](04-autres.md) | Déploiement, config, tests, dette, conformité |
 
