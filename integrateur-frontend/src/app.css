@@ -68,6 +68,21 @@
 	--color-green-700: oklch(0.78 0.15 150);
 	--color-blue-50: oklch(0.29 0.08 250);
 	--color-blue-600: oklch(0.72 0.15 250);
+	/* Indigo = accent primaire (35+ pastilles bg-indigo-50) : il manquait au
+	   remap, d'où des pastilles claires sur fond sombre. Le -600 des boutons
+	   primaires reste inchangé pour garder leur identité. */
+	--color-indigo-50: oklch(0.28 0.06 280);
+	--color-indigo-100: oklch(0.33 0.08 280);
+	--color-indigo-200: oklch(0.38 0.09 280);
+	--color-indigo-700: oklch(0.82 0.13 280);
+	--color-emerald-50: oklch(0.29 0.07 160);
+	--color-emerald-100: oklch(0.33 0.08 160);
+	--color-emerald-600: oklch(0.74 0.15 160);
+	--color-emerald-700: oklch(0.8 0.14 160);
+	--color-sky-100: oklch(0.33 0.07 235);
+	--color-sky-700: oklch(0.8 0.12 235);
+	--color-violet-100: oklch(0.33 0.08 295);
+	--color-violet-700: oklch(0.82 0.13 295);
 }
 
 /*
@@ -75,6 +90,16 @@
  * « Field » de l'UA (blanc), que `color-scheme` ne couvre pas toujours de façon
  * fiable. On leur impose donc la surface thémée en mode sombre.
  */
+/*
+ * `--color-white` sert de SURFACE de panneau en sombre (0.216) : utilisée comme
+ * couleur de texte, elle rendait les libellés `text-white` presque noirs sur les
+ * fonds d'accent (boutons primaires indigo, pastilles). On rend donc `text-white`
+ * à sa fonction : un libellé clair sur fond coloré.
+ */
+:root[data-theme='dark'] .text-white {
+	color: oklch(0.98 0 0);
+}
+
 :root[data-theme='dark'] input,
 :root[data-theme='dark'] select,
 :root[data-theme='dark'] textarea {

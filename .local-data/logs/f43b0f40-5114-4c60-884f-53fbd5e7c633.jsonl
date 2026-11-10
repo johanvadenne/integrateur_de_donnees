@@ -1,0 +1,7 @@
+{"node_id":"source","ts":1788006043790,"type":"node_started"}
+{"node_id":"postgresql_mtecm8r2","ts":1788006043790,"type":"node_started"}
+{"bytes_out":44,"duration_ms":0,"node_id":"source","rows_out":2,"ts":1788006043790,"type":"node_completed"}
+{"columns":["age","nom"],"node_id":"source","rows":[{"age":36,"nom":"Ada"},{"age":12,"nom":"Tim"}],"ts":1788006043790,"type":"data_preview"}
+{"checkpoint_id":"f43b0f40-5114-4c60-884f-53fbd5e7c633-1","node_id":"source","ts":1788006043792,"type":"checkpoint"}
+{"error":"operation read : config.query ou config.table requis","node_id":"postgresql_mtecm8r2","pipeline_stopped":true,"ts":1788006043792,"type":"node_failed"}
+{"error":"operation read : config.query ou config.table requis","failed_node_id":"postgresql_mtecm8r2","ts":1788006043792,"type":"pipeline_failed"}

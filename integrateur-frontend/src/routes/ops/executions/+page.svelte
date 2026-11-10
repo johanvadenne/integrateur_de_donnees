@@ -6,6 +6,7 @@
 	import { api } from '$lib/api/client';
 	import type { LogLine, LogsResponse, Page } from '$lib/api/types';
 	import { t } from '$lib/i18n';
+	import { statusLabel, triggerLabel } from '$lib/labels';
 	import { currentWorkspace } from '$lib/stores/context';
 	import { toast } from '$lib/stores/toast';
 
@@ -28,6 +29,14 @@
 	let page = $state(1);
 	let status = $state('');
 	let triggerType = $state('');
+	/** Filtre par pipeline (audit UX) — appliqué côté client sur la page courante. */
+	let templateFilter = $state('');
+
+	/** Pipelines présents dans la page courante, pour alimenter le filtre. */
+	const pipelineNames = $derived([...new Set(items.map((e) => e.template_name))].sort());
+	const visibleItems = $derived(
+		templateFilter ? items.filter((e) => e.template_name === templateFilter) : items
+	);
 	let error = $state<string | null>(null);
 
 	// Drawer de détail (ouvert sur place, sans quitter la supervision)
@@ -120,6 +129,14 @@
 		stopDetailPolling();
 		detailTimer = setInterval(refreshDetail, 2000);
 		await Promise.all([refreshDetail(), load()]);
+	}
+
+	/** Relance une nouvelle exécution du même pipeline (ux-analyse-2). */
+	async function rerun(execution: WorkspaceExecution, event?: Event) {
+		event?.stopPropagation();
+		await api.post(`/api/templates/${execution.template_id}/execute`, {});
+		toast('info', $t('exec.rerun_started'));
+		await load();
 	}
 
 	// Timeline des nœuds reconstituée depuis les logs JSONL
@@ -225,23 +242,32 @@
 		</div>
 		<div class="flex gap-2 text-sm">
 			<select
+				bind:value={templateFilter}
+				class="max-w-52 rounded-lg border border-neutral-300 bg-white px-2 py-1.5"
+			>
+				<option value="">{$t('exec.all_pipelines')}</option>
+				{#each pipelineNames as name (name)}
+					<option value={name}>{name}</option>
+				{/each}
+			</select>
+			<select
 				bind:value={status}
 				onchange={() => (page = 1)}
-				class="rounded-lg border border-neutral-200 px-2 py-1.5"
+				class="rounded-lg border border-neutral-300 bg-white px-2 py-1.5"
 			>
 				<option value="">{$t('exec.all_statuses')}</option>
 				{#each ['success', 'error', 'running', 'queued', 'cancelled'] as s (s)}
-					<option value={s}>{s}</option>
+					<option value={s}>{statusLabel($t, s)}</option>
 				{/each}
 			</select>
 			<select
 				bind:value={triggerType}
 				onchange={() => (page = 1)}
-				class="rounded-lg border border-neutral-200 px-2 py-1.5"
+				class="rounded-lg border border-neutral-300 bg-white px-2 py-1.5"
 			>
 				<option value="">{$t('exec.all_triggers')}</option>
 				{#each ['manual', 'node', 'test', 'cron', 'webhook', 'file_watcher', 'db_listen'] as tr (tr)}
-					<option value={tr}>{tr}</option>
+					<option value={tr}>{triggerLabel($t, tr)}</option>
 				{/each}
 			</select>
 		</div>
@@ -251,7 +277,7 @@
 		<p class="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>
 	{/if}
 
-	{#if items.length === 0}
+	{#if visibleItems.length === 0}
 		<p
 			class="rounded-xl border border-dashed border-neutral-300 p-8 text-center text-sm text-neutral-400"
 		>
@@ -268,10 +294,11 @@
 						<th class="px-4 py-2">{$t('exec.duration')}</th>
 						<th class="px-4 py-2">{$t('exec.rows')}</th>
 						<th class="px-4 py-2">{$t('exec.date')}</th>
+						<th class="px-4 py-2"></th>
 					</tr>
 				</thead>
 				<tbody>
-					{#each items as execution (execution.id)}
+					{#each visibleItems as execution (execution.id)}
 						<!-- Clic → page de détail : pipeline en visuel + logs (retour test) -->
 						<tr
 							class="cursor-pointer border-b border-neutral-50 hover:bg-neutral-50 {selected?.id ===
@@ -296,15 +323,32 @@
 										class="mr-1 inline-block h-2 w-2 animate-pulse rounded-full bg-current align-middle"
 									></span>
 								{/if}
-								{execution.status}
+								{statusLabel($t, execution.status)}
+								{#if execution.error_message}
+									<span
+										class="block max-w-64 truncate text-xs font-normal text-red-500"
+										title={execution.error_message}
+									>
+										{execution.error_message}
+									</span>
+								{/if}
 							</td>
-							<td class="px-4 py-2 text-neutral-500">{execution.trigger_type}</td>
+							<td class="px-4 py-2 text-neutral-500">{triggerLabel($t, execution.trigger_type)}</td>
 							<td class="px-4 py-2 text-neutral-500">
 								{execution.duration_ms != null ? `${execution.duration_ms} ms` : '—'}
 							</td>
 							<td class="px-4 py-2 text-neutral-500">{execution.rows_processed ?? '—'}</td>
 							<td class="px-4 py-2 text-neutral-400">
 								{new Date(execution.created_at).toLocaleString()}
+							</td>
+							<td class="px-4 py-2 text-right">
+								<button
+									class="rounded-lg border border-neutral-200 px-2 py-1 text-xs text-neutral-600 transition hover:bg-neutral-50"
+									title={$t('exec.rerun')}
+									onclick={(event) => rerun(execution, event)}
+								>
+									↻
+								</button>
 							</td>
 						</tr>
 					{/each}
@@ -371,7 +415,7 @@
 		<div class="grid grid-cols-3 gap-2 border-b border-neutral-100 px-4 py-2 text-xs">
 			<div>
 				<p class="text-xs text-neutral-400 uppercase">{$t('exec.trigger')}</p>
-				<p>{selected.trigger_type}</p>
+				<p>{triggerLabel($t, selected.trigger_type)}</p>
 			</div>
 			<div>
 				<p class="text-xs text-neutral-400 uppercase">{$t('exec.duration')}</p>

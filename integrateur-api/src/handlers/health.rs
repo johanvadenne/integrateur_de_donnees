@@ -10,7 +10,13 @@ pub async fn health(state: web::Data<AppState>) -> HttpResponse {
         None => false,
     };
 
-    let engine = match crate::grpc::engine_health(&state.config.engine_grpc_url).await {
+    // Callers: GET /api/health. Pas de schéma. Instruction: « ok tu peux maintenant continuer ».
+    let engine = match crate::grpc::engine_health(
+        &state.config.engine_grpc_url,
+        state.config.engine_grpc_token.as_deref(),
+    )
+    .await
+    {
         Ok(h) => json!({
             "healthy": h.healthy,
             "version": h.engine_version,

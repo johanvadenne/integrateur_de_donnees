@@ -1,0 +1,7 @@
+{"node_id":"source","ts":1788089801770,"type":"node_started"}
+{"bytes_out":42,"duration_ms":0,"node_id":"source","rows_out":2,"ts":1788089801770,"type":"node_completed"}
+{"columns":["id","montant"],"node_id":"source","rows":[{"id":1,"montant":42},{"id":2,"montant":17}],"ts":1788089801770,"type":"data_preview"}
+{"checkpoint_id":"10fa1770-1598-485d-a403-08acf4f35be5-1","node_id":"source","ts":1788089801771,"type":"checkpoint"}
+{"node_id":"filtre","ts":1788089801771,"type":"node_started"}
+{"error":"transform/filter : config.condition requise","node_id":"filtre","pipeline_stopped":true,"ts":1788089801771,"type":"node_failed"}
+{"error":"transform/filter : config.condition requise","failed_node_id":"filtre","ts":1788089801771,"type":"pipeline_failed"}

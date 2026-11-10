@@ -36,7 +36,7 @@
 </script>
 
 <aside
-	class="flex w-14 shrink-0 flex-col items-center gap-1 border-r border-neutral-200 bg-white py-3"
+	class="flex w-[4.5rem] shrink-0 flex-col items-center gap-1 border-r border-neutral-200 bg-white py-3"
 >
 	<!-- Logo : celui de l'organisation si défini (retour test), sinon la marque.
 	     Agrandi (retour test 05) pour mieux ancrer la marque au-dessus des espaces. -->
@@ -55,13 +55,18 @@
 		<a
 			href={space.href}
 			title={$t(space.key)}
-			class="space-icon flex h-10 w-10 items-center justify-center rounded-xl transition {isActive(
+			class="space-icon flex w-full flex-col items-center gap-0.5 rounded-xl px-1 py-1.5 transition {isActive(
 				space.href
 			)
 				? 'bg-indigo-600 text-white'
 				: 'text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700'}"
 		>
-			{@html svgIcon(space.icon) ?? ''}
+			<span class="flex h-8 w-8 items-center justify-center">
+				{@html svgIcon(space.icon) ?? ''}
+			</span>
+			<span class="max-w-full truncate text-[10px] leading-tight font-medium">
+				{$t(space.key)}
+			</span>
 		</a>
 	{/each}
 

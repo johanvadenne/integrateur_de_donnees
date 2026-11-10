@@ -69,6 +69,16 @@ fn glob_match(pattern: &str, name: &str) -> bool {
 /// lexicographique = chronologique). Répertoire vide au premier poll → epoch
 /// (tout fichier ultérieur déclenche, sans dépendre de l'horloge locale).
 async fn ftp_poll(p: &Value, cursor: &str) -> anyhow::Result<(String, Vec<Value>)> {
+    // Aligné sur connectors/ftp.rs (S13).
+    if !p
+        .get("allow_plaintext")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
+        anyhow::bail!(
+            "connector/ftp : FTP en clair interdit — utilisez SFTP, ou allow_plaintext=true"
+        );
+    }
     let host = required(p, "host")?.to_string();
     let port = p.get("port").and_then(Value::as_u64).unwrap_or(21);
     let user = str_of(p, "user").unwrap_or("anonymous").to_string();

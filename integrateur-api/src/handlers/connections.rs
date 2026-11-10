@@ -87,9 +87,26 @@ pub async fn list(
     let pool = state.pool()?;
     let ws_id = path.into_inner();
     rbac::require_ws(pool, ws_id, user.0.sub, WsRole::Editor).await?;
-    let connections: Vec<ConnectionInfo> = sqlx::query_as(&format!(
-        "{SELECT_INFO} WHERE workspace_id = $1 ORDER BY name"
-    ))
+    // Enrichit chaque connexion avec le nb de pipelines qui la référencent
+    // (recherche de l'UUID dans le contenu de la dernière version publiée).
+    let connections: Vec<ConnectionInfo> = sqlx::query_as(
+        "SELECT c.id, c.workspace_id, c.name, c.connector_type, c.config, c.capabilities,
+                c.credentials_encrypted IS NOT NULL AS has_credentials, c.created_by,
+                c.created_at, c.updated_at, c.last_tested_at, c.last_test_ok,
+                COALESCE((
+                    SELECT count(DISTINCT t.id)::bigint
+                    FROM templates t
+                    JOIN projects p ON p.id = t.project_id
+                    JOIN template_versions tv
+                      ON tv.template_id = t.id AND tv.version_number = t.current_version
+                    WHERE p.workspace_id = c.workspace_id
+                      AND t.deleted_at IS NULL
+                      AND tv.content::text LIKE '%' || c.id::text || '%'
+                ), 0) AS used_by_pipelines
+         FROM connections c
+         WHERE c.workspace_id = $1
+         ORDER BY c.name",
+    )
     .bind(ws_id)
     .fetch_all(pool)
     .await?;
@@ -252,12 +269,24 @@ pub async fn test(
 
     let connection_json =
         serde_json::json!({ "config": config, "credentials": credentials }).to_string();
+    // Callers: POST .../connections/{id}/test. Instruction: « ok tu peux maintenant continuer ».
     let result = crate::grpc::test_connection(
         &state.config.engine_grpc_url,
+        state.config.engine_grpc_token.as_deref(),
         &connector_type,
         connection_json,
     )
     .await?;
+
+    let _ = sqlx::query(
+        "UPDATE connections SET last_tested_at = now(), last_test_ok = $1
+         WHERE id = $2 AND workspace_id = $3",
+    )
+    .bind(result.ok)
+    .bind(conn_id)
+    .bind(ws_id)
+    .execute(pool)
+    .await;
 
     Ok(HttpResponse::Ok().json(serde_json::json!({
         "ok": result.ok,
@@ -291,6 +320,7 @@ pub async fn introspect(
 
     let result = crate::grpc::introspect_connection(
         &state.config.engine_grpc_url,
+        state.config.engine_grpc_token.as_deref(),
         &connector_type,
         connection_json,
     )
@@ -331,9 +361,13 @@ pub async fn test_draft(
         "config": body.config, "credentials": body.credentials
     })
     .to_string();
-    let result =
-        crate::grpc::test_connection(&state.config.engine_grpc_url, &connector_type, connection_json)
-            .await?;
+    let result = crate::grpc::test_connection(
+        &state.config.engine_grpc_url,
+        state.config.engine_grpc_token.as_deref(),
+        &connector_type,
+        connection_json,
+    )
+    .await?;
 
     Ok(HttpResponse::Ok().json(serde_json::json!({
         "ok": result.ok,

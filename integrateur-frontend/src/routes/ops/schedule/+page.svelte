@@ -8,8 +8,9 @@
 	import { api } from '$lib/api/client';
 	import Modal from '$lib/components/Modal.svelte';
 	import ScheduleBuilder from '$lib/components/ScheduleBuilder.svelte';
+	import SchedulePresetBuilder from '$lib/components/SchedulePresetBuilder.svelte';
 	import { t } from '$lib/i18n';
-	import { cronToText } from '$lib/schedule';
+	import { cronDays, cronFromDaysAndTime, cronToText, daysToText } from '$lib/schedule';
 	import { currentWorkspace } from '$lib/stores/context';
 	import { toast } from '$lib/stores/toast';
 
@@ -52,12 +53,18 @@
 	// Onglets : planifications actives / types réutilisables (retour test 04)
 	let tab = $state<'schedules' | 'presets'>('schedules');
 	let presetName = $state('');
-	let presetSpec = $state<Spec>({ trigger_type: 'cron', config: {} });
+	/** Retour test 05 : un type ne porte que des JOURS (3 champs cron). */
+	let presetDays = $state('* * *');
+	/** Heure choisie ici, à la planification — le type n'en contient pas. */
+	let newTime = $state('09:00');
 
 	const effectiveSpec = $derived.by((): Spec => {
 		const preset = presets.find((p) => p.id === presetId);
 		return preset
-			? { trigger_type: 'cron', config: { expression: preset.expression } }
+			? {
+					trigger_type: 'cron',
+					config: { expression: cronFromDaysAndTime(cronDays(preset.expression), newTime) }
+				}
 			: newSpec;
 	});
 
@@ -87,14 +94,11 @@
 
 	async function createPreset() {
 		if (!wsId || !presetName.trim()) return;
-		if (presetSpec.trigger_type !== 'cron') {
-			toast('error', $t('sched.preset_only_cron'));
-			return;
-		}
 		try {
+			// Minute/heure = remplisseurs : seuls les jours comptent dans un type.
 			await api.post(`/api/workspaces/${wsId}/schedule-presets`, {
 				name: presetName.trim(),
-				expression: presetSpec.config.expression
+				expression: `0 0 ${presetDays}`
 			});
 			presetName = '';
 			toast('success', $t('sched.preset_created'));
@@ -218,126 +222,135 @@
 	</div>
 
 	{#if tab === 'schedules'}
-	{#if creating}
-		<div class="space-y-3 rounded-xl border border-neutral-200 bg-white p-4">
-			<label class="block text-sm">
-				<span class="mb-1 block text-neutral-600">{$t('sched.pipeline')}</span>
-				{#if templates.length === 0}
-					<p class="text-sm text-neutral-400">{$t('sched.no_templates')}</p>
-				{:else}
+		{#if creating}
+			<div class="space-y-3 rounded-xl border border-neutral-200 bg-white p-4">
+				<label class="block text-sm">
+					<span class="mb-1 block text-neutral-600">{$t('sched.pipeline')}</span>
+					{#if templates.length === 0}
+						<p class="text-sm text-neutral-400">{$t('sched.no_templates')}</p>
+					{:else}
+						<select
+							bind:value={newTemplateId}
+							class="w-full rounded-lg border border-neutral-300 px-2 py-1.5 text-sm"
+						>
+							{#each templates as tpl (tpl.id)}
+								<option value={tpl.id}>{tpl.project_name} / {tpl.name}</option>
+							{/each}
+						</select>
+					{/if}
+				</label>
+				<label class="block text-sm">
+					<span class="mb-1 block text-neutral-600">{$t('sched.preset_pick')}</span>
 					<select
-						bind:value={newTemplateId}
+						bind:value={presetId}
 						class="w-full rounded-lg border border-neutral-300 px-2 py-1.5 text-sm"
 					>
-						{#each templates as tpl (tpl.id)}
-							<option value={tpl.id}>{tpl.project_name} / {tpl.name}</option>
+						<option value="">{$t('sched.preset_custom')}</option>
+						{#each presets as preset (preset.id)}
+							<option value={preset.id}>{preset.name}</option>
 						{/each}
 					</select>
-				{/if}
-			</label>
-			<label class="block text-sm">
-				<span class="mb-1 block text-neutral-600">{$t('sched.preset_pick')}</span>
-				<select
-					bind:value={presetId}
-					class="w-full rounded-lg border border-neutral-300 px-2 py-1.5 text-sm"
-				>
-					<option value="">{$t('sched.preset_custom')}</option>
-					{#each presets as preset (preset.id)}
-						<option value={preset.id}>{preset.name}</option>
-					{/each}
-				</select>
-			</label>
-			{#if presetId}
-				<p class="text-xs text-neutral-500">
-					{cronToText(String(effectiveSpec.config.expression ?? ''), $t)}
-					<span class="font-mono text-neutral-400">({effectiveSpec.config.expression})</span>
-				</p>
-			{:else}
-				<ScheduleBuilder bind:spec={newSpec} />
-			{/if}
-			<button
-				class="rounded-lg bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white transition hover:bg-indigo-500 disabled:opacity-40"
-				disabled={!newTemplateId}
-				onclick={create}
-			>
-				{$t('sched.create')}
-			</button>
-		</div>
-	{/if}
-
-	<div class="overflow-hidden rounded-xl border border-neutral-200 bg-white">
-		<table class="w-full text-sm">
-			<thead>
-				<tr class="border-b border-neutral-100 text-left text-xs text-neutral-400 uppercase">
-					<th class="px-4 py-2">{$t('sched.pipeline')}</th>
-					<th class="px-4 py-2">{$t('sched.when')}</th>
-					<th class="px-4 py-2">{$t('sched.next_run')}</th>
-					<th class="px-4 py-2">{$t('sched.last_run')}</th>
-					<th class="px-4 py-2"></th>
-				</tr>
-			</thead>
-			<tbody>
-				{#each schedules as s (s.id)}
-					<tr class="border-b border-neutral-50 {s.enabled ? '' : 'opacity-50'}">
-						<td class="px-4 py-2">
-							<p class="font-medium">{s.template_name}</p>
-							<p class="text-xs text-neutral-400">{s.project_name}</p>
-						</td>
-						<td class="px-4 py-2">
-							<span
-								class="mr-1 rounded px-1.5 py-0.5 text-xs font-medium tracking-wide uppercase {s.trigger_type ===
-								'once'
-									? 'bg-violet-100 text-violet-700'
-									: 'bg-sky-100 text-sky-700'}"
-							>
-								{s.trigger_type === 'once' ? $t('sched.tag_once') : $t('sched.tag_cron')}
-							</span>
-							{describe(s)}
-						</td>
-						<td class="px-4 py-2 text-xs text-neutral-500">
-							{s.next_run_at ? new Date(s.next_run_at).toLocaleString() : '—'}
-						</td>
-						<td class="px-4 py-2 text-xs text-neutral-400">
-							{s.last_fired_at ? new Date(s.last_fired_at).toLocaleString() : '—'}
-						</td>
-						<td class="px-4 py-2">
-							<div class="flex items-center justify-end gap-2">
-								<button
-									class="h-3.5 w-7 shrink-0 rounded-full transition {s.enabled
-										? 'bg-green-500'
-										: 'bg-neutral-300'}"
-									title={$t('sched.toggle')}
-									onclick={() => toggle(s)}
-								>
-									<span
-										class="block h-2.5 w-2.5 rounded-full bg-white transition {s.enabled
-											? 'translate-x-4'
-											: 'translate-x-0.5'}"
-									></span>
-								</button>
-								<button
-									class="text-neutral-400 hover:text-neutral-700"
-									title={$t('common.edit')}
-									onclick={() => openEdit(s)}>✎</button
-								>
-								<button
-									class="text-neutral-300 hover:text-red-500"
-									title={$t('common.delete')}
-									onclick={() => remove(s)}>✕</button
-								>
-							</div>
-						</td>
-					</tr>
+				</label>
+				{#if presetId}
+					<!-- Le type donne les jours, l'heure se choisit ici (retour test 05) -->
+					<label class="flex items-center gap-2 text-sm text-neutral-600">
+						{$t('sched.at_time')}
+						<input
+							type="time"
+							bind:value={newTime}
+							class="rounded-lg border border-neutral-300 bg-white px-2 py-1.5"
+						/>
+					</label>
+					<p class="text-xs text-neutral-500">
+						{cronToText(String(effectiveSpec.config.expression ?? ''), $t)}
+						<span class="font-mono text-neutral-400">({effectiveSpec.config.expression})</span>
+					</p>
 				{:else}
-					<tr>
-						<td colspan="5" class="px-4 py-8 text-center text-sm text-neutral-400">
-							{$t('sched.empty')}
-						</td>
+					<ScheduleBuilder bind:spec={newSpec} />
+				{/if}
+				<button
+					class="rounded-lg bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white transition hover:bg-indigo-500 disabled:opacity-40"
+					disabled={!newTemplateId}
+					onclick={create}
+				>
+					{$t('sched.create')}
+				</button>
+			</div>
+		{/if}
+
+		<div class="overflow-hidden rounded-xl border border-neutral-200 bg-white">
+			<table class="w-full text-sm">
+				<thead>
+					<tr class="border-b border-neutral-100 text-left text-xs text-neutral-400 uppercase">
+						<th class="px-4 py-2">{$t('sched.pipeline')}</th>
+						<th class="px-4 py-2">{$t('sched.when')}</th>
+						<th class="px-4 py-2">{$t('sched.next_run')}</th>
+						<th class="px-4 py-2">{$t('sched.last_run')}</th>
+						<th class="px-4 py-2"></th>
 					</tr>
-				{/each}
-			</tbody>
-		</table>
-	</div>
+				</thead>
+				<tbody>
+					{#each schedules as s (s.id)}
+						<tr class="border-b border-neutral-50 {s.enabled ? '' : 'opacity-50'}">
+							<td class="px-4 py-2">
+								<p class="font-medium">{s.template_name}</p>
+								<p class="text-xs text-neutral-400">{s.project_name}</p>
+							</td>
+							<td class="px-4 py-2">
+								<span
+									class="mr-1 rounded px-1.5 py-0.5 text-xs font-medium tracking-wide uppercase {s.trigger_type ===
+									'once'
+										? 'bg-violet-100 text-violet-700'
+										: 'bg-sky-100 text-sky-700'}"
+								>
+									{s.trigger_type === 'once' ? $t('sched.tag_once') : $t('sched.tag_cron')}
+								</span>
+								{describe(s)}
+							</td>
+							<td class="px-4 py-2 text-xs text-neutral-500">
+								{s.next_run_at ? new Date(s.next_run_at).toLocaleString() : '—'}
+							</td>
+							<td class="px-4 py-2 text-xs text-neutral-400">
+								{s.last_fired_at ? new Date(s.last_fired_at).toLocaleString() : '—'}
+							</td>
+							<td class="px-4 py-2">
+								<div class="flex items-center justify-end gap-2">
+									<button
+										class="h-3.5 w-7 shrink-0 rounded-full transition {s.enabled
+											? 'bg-green-500'
+											: 'bg-neutral-300'}"
+										title={$t('sched.toggle')}
+										onclick={() => toggle(s)}
+									>
+										<span
+											class="block h-2.5 w-2.5 rounded-full bg-white transition {s.enabled
+												? 'translate-x-4'
+												: 'translate-x-0.5'}"
+										></span>
+									</button>
+									<button
+										class="rounded-lg border border-neutral-200 px-2 py-1 text-sm text-neutral-600 transition hover:bg-neutral-50 hover:text-neutral-900"
+										title={$t('common.edit')}
+										onclick={() => openEdit(s)}>✎</button
+									>
+									<button
+										class="rounded-lg border border-neutral-200 px-2 py-1 text-sm text-neutral-400 transition hover:border-red-200 hover:bg-red-50 hover:text-red-600"
+										title={$t('common.delete')}
+										onclick={() => remove(s)}>✕</button
+									>
+								</div>
+							</td>
+						</tr>
+					{:else}
+						<tr>
+							<td colspan="5" class="px-4 py-8 text-center text-sm text-neutral-400">
+								{$t('sched.empty')}
+							</td>
+						</tr>
+					{/each}
+				</tbody>
+			</table>
+		</div>
 	{:else}
 		<!-- Onglet « Types de planification » : liste + création, toujours visible -->
 		<p class="text-sm text-neutral-500">{$t('sched.presets_help')}</p>
@@ -347,8 +360,7 @@
 					<li class="flex items-center gap-2 px-4 py-2.5 text-sm">
 						<span class="min-w-0 flex-1 truncate font-medium">{preset.name}</span>
 						<span class="text-xs text-neutral-500">
-							{cronToText(preset.expression, $t)}
-							<span class="font-mono text-neutral-400">({preset.expression})</span>
+							{daysToText(cronDays(preset.expression), $t)}
 						</span>
 						<button
 							class="text-neutral-300 hover:text-red-500"
@@ -371,7 +383,7 @@
 				placeholder={$t('sched.preset_name')}
 				class="w-full rounded-lg border border-neutral-300 px-2 py-1.5 text-sm"
 			/>
-			<ScheduleBuilder bind:spec={presetSpec} />
+			<SchedulePresetBuilder bind:days={presetDays} />
 			<button
 				class="rounded-lg bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white transition hover:bg-indigo-500 disabled:opacity-40"
 				disabled={!presetName.trim()}

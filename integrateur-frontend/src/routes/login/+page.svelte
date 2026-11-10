@@ -190,6 +190,15 @@
 				{busy ? '…' : mode === 'login' ? $t('auth.login') : $t('auth.register')}
 			</button>
 
+			{#if mode === 'login'}
+				<a
+					href="/forgot-password"
+					class="block text-center text-xs text-neutral-500 hover:text-neutral-800"
+				>
+					{$t('auth.forgot_link')}
+				</a>
+			{/if}
+
 			<p class="text-center text-xs text-neutral-400">{$t('auth.oauth_soon')}</p>
 		</form>
 	</div>

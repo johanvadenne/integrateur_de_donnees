@@ -16,6 +16,9 @@ pub enum AppError {
     #[error("accès refusé")]
     Forbidden,
 
+    #[error("trop de tentatives, réessayez plus tard")]
+    TooManyRequests,
+
     #[error("conflit : {0}")]
     Conflict(String),
 
@@ -42,6 +45,7 @@ impl AppError {
             Self::BadRequest(_) => "bad_request",
             Self::Unauthorized => "unauthorized",
             Self::Forbidden => "forbidden",
+            Self::TooManyRequests => "too_many_requests",
             Self::Conflict(_) => "conflict",
             Self::NotImplemented(_) => "not_implemented",
             Self::Unavailable => "service_unavailable",
@@ -59,6 +63,7 @@ impl ResponseError for AppError {
             Self::BadRequest(_) => StatusCode::BAD_REQUEST,
             Self::Unauthorized => StatusCode::UNAUTHORIZED,
             Self::Forbidden => StatusCode::FORBIDDEN,
+            Self::TooManyRequests => StatusCode::TOO_MANY_REQUESTS,
             Self::Conflict(_) => StatusCode::CONFLICT,
             Self::NotImplemented(_) => StatusCode::NOT_IMPLEMENTED,
             Self::Unavailable => StatusCode::SERVICE_UNAVAILABLE,

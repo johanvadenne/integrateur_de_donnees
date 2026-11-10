@@ -39,6 +39,7 @@ async fn main() -> anyhow::Result<()> {
     let state = AppState {
         db,
         config: config.clone(),
+        rate_limiter: std::sync::Arc::new(integrateur_api::rate_limit::RateLimiter::new(20, 300)),
     };
 
     // Déclencheurs automatiques : cron, file watcher, LISTEN/NOTIFY (T-074+)

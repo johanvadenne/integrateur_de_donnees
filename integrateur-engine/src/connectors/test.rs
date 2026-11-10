@@ -105,6 +105,15 @@ pub async fn test_connection(
             Ok("SQL Server : connexion et authentification OK (SELECT 1)".into())
         }
         "ftp" => {
+            if !params
+                .get("allow_plaintext")
+                .and_then(Value::as_bool)
+                .unwrap_or(false)
+            {
+                anyhow::bail!(
+                    "connector/ftp : FTP en clair interdit — utilisez SFTP, ou allow_plaintext=true"
+                );
+            }
             let host = required(params, "host")?.to_string();
             let port = params.get("port").and_then(Value::as_u64).unwrap_or(21);
             let user = str_of(params, "user").unwrap_or("anonymous").to_string();

@@ -427,9 +427,7 @@ pub async fn http_request(config: &Value) -> anyhow::Result<Outputs> {
         .get("url")
         .and_then(Value::as_str)
         .ok_or_else(|| anyhow::anyhow!("connector/http_request : config.url requise"))?;
-    if !url.starts_with("http://") && !url.starts_with("https://") {
-        anyhow::bail!("URL invalide : {url}");
-    }
+    crate::ssrf::validate_outbound_url(url)?;
     let method = config
         .get("method")
         .and_then(Value::as_str)
@@ -531,6 +529,7 @@ pub async fn http_request(config: &Value) -> anyhow::Result<Outputs> {
 /// - connexion : `{ "host", "port", "database", "user", "password" }` ou `{ "url": "postgresql://…" }`
 /// - lecture  : `{ "operation": "read", "query": "SELECT …" }` ou `{ "operation": "read", "table": "clients", "limit": 1000 }`
 /// - écriture : `{ "operation": "write", "table": "clients", "mode": "insert|upsert", "conflict_key": "email" }`
+/// - autour   : `{ "pre_sql": "…", "post_sql": "…", "truncate": true }` (retour test 06)
 ///
 /// Le mapping de types est délégué à PostgreSQL : lecture via `row_to_json`,
 /// écriture via `jsonb_populate_recordset` (les colonnes absentes des lignes
@@ -548,7 +547,10 @@ pub async fn postgresql(
             .and_then(Value::as_str)
             .is_some_and(|s| !s.trim().is_empty())
     };
-    match params
+    // Requête préalable (retour test 06), puis l'opération, puis la requête
+    // finale — toutes deux facultatives et exécutées une fois par nœud.
+    pg_side_sql(&client, &params, "pre_sql").await?;
+    let outputs = match params
         .get("operation")
         .and_then(Value::as_str)
         .unwrap_or("read")
@@ -561,7 +563,30 @@ pub async fn postgresql(
         other => {
             anyhow::bail!("connector/postgresql : operation inconnue « {other} » (read ou write)")
         }
+    }?;
+    pg_side_sql(&client, &params, "post_sql").await?;
+    Ok(outputs)
+}
+
+/// Requête libre exécutée avant (`pre_sql`) ou après (`post_sql`) l'opération
+/// du nœud — retour test 06. Absente ou vide : rien à faire.
+async fn pg_side_sql(
+    client: &tokio_postgres::Client,
+    params: &Value,
+    key: &str,
+) -> anyhow::Result<()> {
+    let Some(sql) = params.get(key).and_then(Value::as_str) else {
+        return Ok(());
+    };
+    if sql.trim().is_empty() {
+        return Ok(());
     }
+    client
+        .batch_execute(sql)
+        .await
+        .map_err(|e| pg_error(&format!("{key} PostgreSQL"), &e))?;
+    tracing::debug!("PostgreSQL : {key} exécutée");
+    Ok(())
 }
 
 /// CALL d'une procédure stockée, une fois par ligne d'entrée. Les arguments
@@ -593,7 +618,7 @@ async fn pg_call_procedure(
         client
             .batch_execute(&sql)
             .await
-            .map_err(|e| anyhow::anyhow!("CALL {name} : {e}"))?;
+            .map_err(|e| pg_error(&format!("CALL {name}"), &e))?;
     }
     tracing::debug!("PostgreSQL : procédure {name} appelée {} fois", rows.len());
     Ok(single(rows))
@@ -613,7 +638,7 @@ async fn pg_exec_statement(
     client
         .batch_execute(statement)
         .await
-        .map_err(|e| anyhow::anyhow!("requête d'écriture PostgreSQL : {e}"))?;
+        .map_err(|e| pg_error("requête d'écriture PostgreSQL", &e))?;
     Ok(single(rows))
 }
 
@@ -645,6 +670,40 @@ fn sql_literal(value: &Value) -> String {
     }
 }
 
+/// Message d'erreur PostgreSQL exploitable (retour test) : le `Display` de
+/// tokio_postgres se résume à « db error », tout le contexte utile vit dans le
+/// `DbError` renvoyé par le serveur. On en extrait le message, le détail,
+/// l'indice, l'objet visé (table.colonne, contrainte) et le SQLSTATE.
+pub(crate) fn pg_error(context: &str, error: &tokio_postgres::Error) -> anyhow::Error {
+    let Some(db) = error.as_db_error() else {
+        return anyhow::anyhow!("{context} : {error}");
+    };
+    let mut message = db.message().to_string();
+    if let Some(detail) = db.detail() {
+        message.push_str(" — ");
+        message.push_str(detail);
+    }
+    if let Some(hint) = db.hint() {
+        message.push_str(" — piste : ");
+        message.push_str(hint);
+    }
+
+    // Objet visé : « table.colonne », contrainte, puis code SQLSTATE.
+    let mut markers: Vec<String> = Vec::new();
+    match (db.table(), db.column()) {
+        (Some(table), Some(column)) => markers.push(format!("{table}.{column}")),
+        (Some(table), None) => markers.push(table.to_string()),
+        (None, Some(column)) => markers.push(format!("colonne {column}")),
+        (None, None) => {}
+    }
+    if let Some(constraint) = db.constraint() {
+        markers.push(format!("contrainte {constraint}"));
+    }
+    markers.push(format!("SQLSTATE {}", db.code().code()));
+
+    anyhow::anyhow!("{context} : {message} [{}]", markers.join(", "))
+}
+
 pub(crate) async fn pg_connect(params: &Value) -> anyhow::Result<tokio_postgres::Client> {
     let mut cfg = if let Some(url) = params.get("url").and_then(Value::as_str) {
         url.parse::<tokio_postgres::Config>()
@@ -672,15 +731,10 @@ pub(crate) async fn pg_connect(params: &Value) -> anyhow::Result<tokio_postgres:
     cfg.connect_timeout(std::time::Duration::from_secs(10));
 
     // TLS : NoTls en v1 (réseau interne) — rustls prévu avec l'option SSL de la spec
-    let (client, connection) = cfg.connect(tokio_postgres::NoTls).await.map_err(|e| {
-        // Display de tokio_postgres est laconique (« db error ») : on remonte
-        // le message serveur (ex. authentification refusée) quand il existe.
-        let detail = e
-            .as_db_error()
-            .map(|d| d.message().to_string())
-            .unwrap_or_else(|| e.to_string());
-        anyhow::anyhow!("connexion PostgreSQL : {detail}")
-    })?;
+    let (client, connection) = cfg
+        .connect(tokio_postgres::NoTls)
+        .await
+        .map_err(|e| pg_error("connexion PostgreSQL", &e))?;
     tokio::spawn(async move {
         if let Err(e) = connection.await {
             tracing::warn!("connexion PostgreSQL fermée : {e}");
@@ -712,7 +766,7 @@ async fn pg_read(client: &tokio_postgres::Client, params: &Value) -> anyhow::Res
     let db_rows = client
         .query(&sql, &[])
         .await
-        .map_err(|e| anyhow::anyhow!("requête PostgreSQL : {e}"))?;
+        .map_err(|e| pg_error("requête PostgreSQL", &e))?;
     let out: Batch = db_rows
         .iter()
         .map(|r| {
@@ -736,6 +790,20 @@ async fn pg_write(
     let ident = quote_ident(table)?;
     if rows.is_empty() {
         return Ok(single(rows));
+    }
+
+    // Vidage de la table avant insertion (retour test 06). Volontairement APRÈS
+    // le test de lot vide : un lot sans ligne ne doit pas effacer la destination.
+    if params
+        .get("truncate")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
+        client
+            .batch_execute(&format!("TRUNCATE TABLE {ident}"))
+            .await
+            .map_err(|e| pg_error(&format!("TRUNCATE {table}"), &e))?;
+        tracing::debug!("PostgreSQL : table {table} vidée avant insertion");
     }
 
     let insert = format!(
@@ -782,7 +850,7 @@ async fn pg_write(
     let affected = client
         .execute(&sql, &[&payload])
         .await
-        .map_err(|e| anyhow::anyhow!("écriture PostgreSQL : {e}"))?;
+        .map_err(|e| pg_error(&format!("écriture PostgreSQL dans {table}"), &e))?;
     tracing::debug!("PostgreSQL : {affected} ligne(s) écrites dans {table}");
     Ok(single(rows))
 }

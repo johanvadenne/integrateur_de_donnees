@@ -866,6 +866,32 @@ const SUMMARIZERS: Record<string, (c: Record<string, unknown>) => string> = {
 			.filter(Boolean)
 			.join(' · '),
 	'transform/deduplicate': (c) => (Array.isArray(c.keys) ? c.keys.join(', ') : ''),
+	// Audit UX : ces nœuds n'affichaient rien sur le canvas — impossible de savoir
+	// ce qu'ils faisaient sans les ouvrir un par un.
+	'transform/filter': (c) => String(c.condition ?? ''),
+	'transform/sort': (c) => {
+		if (!Array.isArray(c.by)) return '';
+		return c.by
+			.map((entry) => {
+				if (typeof entry === 'string') return entry;
+				const row = entry as Record<string, unknown>;
+				return `${row?.field ?? ''} ${row?.direction ?? ''}`.trim();
+			})
+			.filter(Boolean)
+			.join(', ');
+	},
+	'transform/aggregate': (c) => {
+		const groups = Array.isArray(c.group_by) ? c.group_by.join(', ') : '';
+		const count = Array.isArray(c.aggregations) ? c.aggregations.length : 0;
+		return [groups ? `par ${groups}` : '', count ? `${count} agrégat(s)` : '']
+			.filter(Boolean)
+			.join(' · ');
+	},
+	'control/if_else': (c) => String(c.condition ?? ''),
+	'control/switch': (c) => (Array.isArray(c.cases) ? `${c.cases.length} cas` : ''),
+	'control/foreach': (c) => String(c.path ?? ''),
+	'connector/file_read': (c) => String(c.path ?? ''),
+	'connector/file_write': (c) => String(c.path ?? ''),
 	'script/javascript': (c) => String(c.code ?? '').split('\n')[0],
 	'script/python': (c) => String(c.code ?? '').split('\n')[0]
 };

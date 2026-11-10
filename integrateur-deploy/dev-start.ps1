@@ -35,6 +35,12 @@ if (-not (Get-Process integrateur-engine -ErrorAction SilentlyContinue)) {
     $env:ENGINE_JS_RUNTIME = "$root\integrateur-engine\assets\js_runtime.wasm"
     $env:ENGINE_PY_RUNTIME = "$root\integrateur-engine\assets\py_runtime.wasm"
     $env:RUST_LOG = 'info'
+    # Recompile avant de lancer : cargo check/test ne regenerent PAS le binaire
+    # de target/debug, on peut donc demarrer un executable vieux de plusieurs
+    # semaines sans s'en apercevoir (constate le 30 aout 2026).
+    Push-Location (Join-Path $root 'integrateur-engine')
+    cargo build --quiet
+    Pop-Location
     Start-Process -FilePath "$root\integrateur-engine\target\debug\integrateur-engine.exe" `
         -WindowStyle Hidden `
         -RedirectStandardError "$logs\engine.err.log" -RedirectStandardOutput "$logs\engine.out.log"
@@ -44,9 +50,13 @@ Write-Output "Moteur    : gRPC sur :50051"
 # --- API (:8081 — 8080 est occupé sur cette machine) ---
 if (-not (Get-Process integrateur-api -ErrorAction SilentlyContinue)) {
     $env:DATABASE_URL = 'postgresql://integrateur:integrateur@localhost:5432/integrateur'
-    $env:JWT_SECRET = 'dev-integration-secret'
+    # ≥ 32 caractères (SA1 — API refuse les secrets trop courts / par défaut)
+    $env:JWT_SECRET = 'dev-local-integrateur-jwt-secret-32b'
     $env:ENCRYPTION_KEY = '9f2c4a6e8b1d3f5a7c9e0b2d4f6a8c1e3b5d7f9a0c2e4b6d8f1a3c5e7b9d0f2a'
     $env:ENGINE_GRPC_URL = 'http://127.0.0.1:50051'
+    Push-Location (Join-Path $root 'integrateur-api')
+    cargo build --quiet
+    Pop-Location
     $env:DATA_DIR = $data
     $env:API_PORT = '8081'
     $env:RUST_LOG = 'info,sqlx=warn'
@@ -63,15 +73,23 @@ try {
 }
 
 # --- Frontend (vite dev :5173) ---
+# Ne pas confondre avec un Vite d'un autre projet (ex. Laccord) : on cherche
+# explicitement le chemin de ce repo.
 $viteRunning = Get-CimInstance Win32_Process -Filter "Name = 'node.exe'" |
-    Where-Object { $_.CommandLine -match 'vite' }
+    Where-Object { $_.CommandLine -match 'integrateur-frontend' -and $_.CommandLine -match 'vite' }
 if (-not $viteRunning) {
     $env:VITE_API_BASE_URL = 'http://localhost:8081'
     Start-Process -FilePath "cmd.exe" `
         -ArgumentList '/c', "npm run dev -- --port 5173 --strictPort > $logs\front.log 2>&1" `
         -WorkingDirectory "$root\integrateur-frontend" -WindowStyle Hidden
+    Start-Sleep -Seconds 3
 }
-Write-Output "Frontend  : http://localhost:5173"
+try {
+    $null = Invoke-WebRequest http://localhost:5173 -UseBasicParsing -TimeoutSec 5
+    Write-Output "Frontend  : http://localhost:5173"
+} catch {
+    Write-Warning "Frontend injoignable — voir $logs\front.log"
+}
 Write-Output ""
 Write-Output "Ouvrez http://localhost:5173 dans votre navigateur."
 Write-Output "Logs      : .\dev-logs.ps1   (ou -Service api|engine|front)"

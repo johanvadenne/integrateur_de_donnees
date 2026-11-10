@@ -28,6 +28,17 @@ pub struct RefreshRequest {
     pub refresh_token: String,
 }
 
+#[derive(Deserialize)]
+pub struct ForgotPasswordRequest {
+    pub email: String,
+}
+
+#[derive(Deserialize)]
+pub struct ResetPasswordRequest {
+    pub token: String,
+    pub password: String,
+}
+
 #[derive(Serialize)]
 pub struct TokenResponse {
     pub access_token: String,
@@ -37,12 +48,21 @@ pub struct TokenResponse {
     pub user: UserPublic,
 }
 
+fn check_auth_rate(state: &AppState, req: &HttpRequest) -> Result<(), AppError> {
+    let ip = client_ip(req).unwrap_or_else(|| "unknown".into());
+    if !state.rate_limiter.check(&format!("auth:{ip}")) {
+        return Err(AppError::TooManyRequests);
+    }
+    Ok(())
+}
+
 /// POST /api/auth/register
 pub async fn register(
     state: web::Data<AppState>,
     req: HttpRequest,
     body: web::Json<RegisterRequest>,
 ) -> Result<HttpResponse, AppError> {
+    check_auth_rate(&state, &req)?;
     let pool = state.pool()?;
     let email = normalize_email(&body.email)?;
     password::validate_strength(&body.password)?;
@@ -86,6 +106,7 @@ pub async fn login(
     req: HttpRequest,
     body: web::Json<LoginRequest>,
 ) -> Result<HttpResponse, AppError> {
+    check_auth_rate(&state, &req)?;
     let pool = state.pool()?;
     let email = normalize_email(&body.email)?;
 
@@ -162,6 +183,126 @@ pub async fn logout(
         .bind(tokens::hash(&body.refresh_token))
         .execute(pool)
         .await?;
+    Ok(HttpResponse::NoContent().finish())
+}
+
+/// Durée de validité d'un lien de réinitialisation.
+const RESET_TOKEN_TTL_MINUTES: i64 = 60;
+
+/// POST /api/auth/forgot-password — demande de réinitialisation.
+///
+/// Répond toujours 204, que le compte existe ou non : sinon l'endpoint
+/// permettrait d'énumérer les adresses inscrites. Le jeton n'est stocké que
+/// haché (SHA-256), comme les refresh tokens.
+pub async fn forgot_password(
+    state: web::Data<AppState>,
+    body: web::Json<ForgotPasswordRequest>,
+) -> Result<HttpResponse, AppError> {
+    let pool = state.pool()?;
+    let email = normalize_email(&body.email)?;
+
+    let user: Option<(uuid::Uuid, Option<String>)> =
+        sqlx::query_as("SELECT id, password_hash FROM users WHERE email = $1")
+            .bind(&email)
+            .fetch_optional(pool)
+            .await?;
+
+    // Comptes OAuth2 sans mot de passe : rien à réinitialiser (même réponse).
+    if let Some((user_id, Some(_))) = user {
+        // Un seul lien actif à la fois : les précédents sont neutralisés.
+        sqlx::query(
+            "UPDATE password_resets SET used_at = now()
+             WHERE user_id = $1 AND used_at IS NULL AND expires_at > now()",
+        )
+        .bind(user_id)
+        .execute(pool)
+        .await?;
+
+        let token = tokens::generate();
+        sqlx::query(
+            "INSERT INTO password_resets (user_id, token_hash, expires_at) VALUES ($1, $2, $3)",
+        )
+        .bind(user_id)
+        .bind(tokens::hash(&token))
+        .bind(Utc::now() + Duration::minutes(RESET_TOKEN_TTL_MINUTES))
+        .execute(pool)
+        .await?;
+
+        let link = format!(
+            "{}/reset-password?token={token}",
+            state.config.frontend_url.trim_end_matches('/')
+        );
+        let message = format!(
+            "Bonjour,\n\n\
+             Vous avez demandé la réinitialisation de votre mot de passe.\n\
+             Ouvrez ce lien, valable {RESET_TOKEN_TTL_MINUTES} minutes :\n\n\
+             {link}\n\n\
+             Si vous n'êtes pas à l'origine de cette demande, ignorez ce message.\n"
+        );
+        let send = crate::notifier::send_mail(
+            &state,
+            std::slice::from_ref(&email),
+            "Réinitialisation de votre mot de passe",
+            &message,
+        )
+        .await;
+        if let Err(e) = send {
+            // Repli de développement : sans SMTP configuré, le lien ne partirait
+            // nulle part et la fonctionnalité serait inutilisable. On le trace
+            // donc dans les logs du serveur — à configurer en production.
+            tracing::warn!("email de réinitialisation non envoyé ({e}) — lien : {link}");
+        }
+    }
+
+    Ok(HttpResponse::NoContent().finish())
+}
+
+/// POST /api/auth/reset-password — consomme le jeton et pose le nouveau mot de passe.
+///
+/// Le jeton est à usage unique et toutes les sessions sont révoquées : si le
+/// compte était compromis, l'attaquant perd ses jetons de rafraîchissement.
+pub async fn reset_password(
+    state: web::Data<AppState>,
+    req: HttpRequest,
+    body: web::Json<ResetPasswordRequest>,
+) -> Result<HttpResponse, AppError> {
+    let pool = state.pool()?;
+    password::validate_strength(&body.password)?;
+
+    let row: Option<(uuid::Uuid, uuid::Uuid, String)> = sqlx::query_as(
+        "SELECT r.id, u.id, u.email
+         FROM password_resets r JOIN users u ON u.id = r.user_id
+         WHERE r.token_hash = $1 AND r.used_at IS NULL AND r.expires_at > now()",
+    )
+    .bind(tokens::hash(&body.token))
+    .fetch_optional(pool)
+    .await?;
+
+    let Some((reset_id, user_id, email)) = row else {
+        return Err(AppError::BadRequest(
+            "lien de réinitialisation invalide ou expiré".into(),
+        ));
+    };
+
+    let hash = password::hash(&body.password)?;
+    let mut tx = pool.begin().await?;
+    sqlx::query("UPDATE users SET password_hash = $2, updated_at = now() WHERE id = $1")
+        .bind(user_id)
+        .bind(&hash)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("UPDATE password_resets SET used_at = now() WHERE id = $1")
+        .bind(reset_id)
+        .execute(&mut *tx)
+        .await?;
+    // Toutes les sessions tombent : reconnexion nécessaire partout.
+    sqlx::query("DELETE FROM sessions WHERE user_id = $1")
+        .bind(user_id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+
+    log_attempt(pool, Some(user_id), &email, &req, "success", "reset").await;
     Ok(HttpResponse::NoContent().finish())
 }
 

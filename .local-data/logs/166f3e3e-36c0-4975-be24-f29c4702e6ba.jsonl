@@ -1,0 +1,7 @@
+{"node_id":"source_inline","ts":1788088878868,"type":"node_started"}
+{"bytes_out":16,"duration_ms":0,"node_id":"source_inline","rows_out":2,"ts":1788088878868,"type":"node_completed"}
+{"columns":["id"],"node_id":"source_inline","rows":[{"id":1},{"id":2}],"ts":1788088878868,"type":"data_preview"}
+{"checkpoint_id":"166f3e3e-36c0-4975-be24-f29c4702e6ba-1","node_id":"source_inline","ts":1788088878869,"type":"checkpoint"}
+{"node_id":"ecriture_pg","ts":1788088878870,"type":"node_started"}
+{"error":"écriture PostgreSQL dans verif_logs_mtfpy8m3 : une valeur NULL viole la contrainte NOT NULL de la colonne « obligatoire » dans la relation « verif_logs_mtfpy8m3 » — La ligne en échec contient (1, null). [verif_logs_mtfpy8m3.obligatoire, SQLSTATE 23502]","node_id":"ecriture_pg","pipeline_stopped":true,"ts":1788088878956,"type":"node_failed"}
+{"error":"écriture PostgreSQL dans verif_logs_mtfpy8m3 : une valeur NULL viole la contrainte NOT NULL de la colonne « obligatoire » dans la relation « verif_logs_mtfpy8m3 » — La ligne en échec contient (1, null). [verif_logs_mtfpy8m3.obligatoire, SQLSTATE 23502]","failed_node_id":"ecriture_pg","ts":1788088878956,"type":"pipeline_failed"}

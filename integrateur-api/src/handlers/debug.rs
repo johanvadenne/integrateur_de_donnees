@@ -49,13 +49,15 @@ pub async fn debug_ws(
 ) -> Result<HttpResponse, actix_web::Error> {
     let template_id = path.into_inner();
 
-    // Auth + RBAC (editor, comme l'exécution).
+    // Auth + RBAC workspace (SB1) — debug expose I/O réel, ACL seule insuffisante.
+    // Route: GET /api/templates/{id}/debug. Tables: user_workspaces.
+    // Instruction user: « ok tu peux maintenant continuer ».
     let claims = jwt::verify(&state.config.jwt_secret, &query.access_token)
         .map_err(|_| actix_web::error::ErrorUnauthorized("token invalide"))?;
     let pool = state
         .pool()
         .map_err(actix_web::error::ErrorInternalServerError)?;
-    rbac::require_template(pool, template_id, claims.sub, WsRole::Editor)
+    rbac::require_template_ws(pool, template_id, claims.sub, WsRole::Editor)
         .await
         .map_err(|_| actix_web::error::ErrorForbidden("droits insuffisants"))?;
 
@@ -111,7 +113,13 @@ pub async fn debug_ws(
             return;
         }
         let mut inbound =
-            match crate::grpc::debug_pipeline(&state.config.engine_grpc_url, out_rx).await {
+            match crate::grpc::debug_pipeline(
+                &state.config.engine_grpc_url,
+                state.config.engine_grpc_token.as_deref(),
+                out_rx,
+            )
+            .await
+            {
                 Ok(s) => s,
                 Err(e) => {
                     let _ = session

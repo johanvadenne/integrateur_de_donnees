@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { api } from '$lib/api/client';
 	import { t } from '$lib/i18n';
+	import { statusLabel } from '$lib/labels';
 	import { currentWorkspace } from '$lib/stores/context';
 
 	interface DayCount {
@@ -124,7 +125,7 @@
 						: 'text-neutral-500'}"
 					onclick={() => (period = p as typeof period)}
 				>
-					{p}
+					{$t(`period.${p}`)}
 				</button>
 			{/each}
 		</div>
@@ -156,7 +157,7 @@
 								rx="2"
 								fill={STATUS_COLORS[segment.status] ?? '#a3a3a3'}
 							>
-								<title>{day} — {segment.status} : {segment.count}</title>
+								<title>{day} — {statusLabel($t, segment.status)} : {segment.count}</title>
 							</rect>
 						{/each}
 						<text
@@ -210,7 +211,7 @@
 						{#each donut.segments as segment (segment.status)}
 							<p class="flex items-center gap-1.5">
 								<span class="h-2 w-2 rounded-full" style="background:{segment.color}"></span>
-								{segment.status} : {segment.count}
+								{statusLabel($t, segment.status)} : {segment.count}
 							</p>
 						{/each}
 					</div>

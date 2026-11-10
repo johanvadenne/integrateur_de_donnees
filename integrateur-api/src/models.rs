@@ -128,6 +128,14 @@ pub struct ConnectionInfo {
     pub created_by: Option<Uuid>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+    /// Pipelines du workspace qui référencent cette connexion (liste enrichie).
+    #[sqlx(default)]
+    #[serde(default)]
+    pub used_by_pipelines: i64,
+    #[sqlx(default)]
+    pub last_tested_at: Option<DateTime<Utc>>,
+    #[sqlx(default)]
+    pub last_test_ok: Option<bool>,
 }
 
 #[derive(Debug, Serialize, sqlx::FromRow)]

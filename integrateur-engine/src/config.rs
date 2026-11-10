@@ -12,6 +12,9 @@ pub struct EngineConfig {
     pub js_runtime_wasm: String,
     /// Module WASM du runtime Python (RustPython compilé en wasm32-wasip1)
     pub py_runtime_wasm: String,
+    /// Jeton partagé API↔moteur (SC1). Absent = auth désactivée (dev local).
+    /// Callers: main, grpc interceptor. Instruction: « ok tu peux maintenant continuer ».
+    pub grpc_token: Option<String>,
 }
 
 impl EngineConfig {
@@ -30,6 +33,9 @@ impl EngineConfig {
             data_dir: env_or("DATA_DIR", "./data"),
             js_runtime_wasm: env_or("ENGINE_JS_RUNTIME", "./assets/js_runtime.wasm"),
             py_runtime_wasm: env_or("ENGINE_PY_RUNTIME", "./assets/py_runtime.wasm"),
+            grpc_token: std::env::var("ENGINE_GRPC_TOKEN")
+                .ok()
+                .filter(|s| !s.is_empty()),
         })
     }
 }

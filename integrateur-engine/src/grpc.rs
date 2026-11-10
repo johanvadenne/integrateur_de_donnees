@@ -15,12 +15,41 @@ use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
 use tokio_stream::Stream;
 use tokio_util::sync::CancellationToken;
+use tonic::service::interceptor::InterceptedService;
+use tonic::service::Interceptor;
 use tonic::{Request, Response, Status, Streaming};
 
 use crate::config::EngineConfig;
 use crate::orchestrator::{self, RunOptions};
 use crate::template::Template;
 use proto::engine_service_server::{EngineService, EngineServiceServer};
+
+/// SC1 : si `ENGINE_GRPC_TOKEN` est défini, exige `authorization: Bearer <token>`.
+/// Callers: main→engine_service. Pas de schéma SQL.
+/// Instruction user: « ok tu peux maintenant continuer ».
+#[derive(Clone)]
+pub struct SharedTokenInterceptor {
+    expected: Option<String>,
+}
+
+impl Interceptor for SharedTokenInterceptor {
+    fn call(&mut self, req: Request<()>) -> Result<Request<()>, Status> {
+        let Some(expected) = &self.expected else {
+            return Ok(req);
+        };
+        let presented = req
+            .metadata()
+            .get("authorization")
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("");
+        let bearer = format!("Bearer {expected}");
+        if presented == expected || presented == bearer {
+            Ok(req)
+        } else {
+            Err(Status::unauthenticated("jeton moteur manquant ou invalide"))
+        }
+    }
+}
 
 /// Construit les options d'exécution depuis une `ExecuteRequest` (partagé par
 /// l'exécution normale et le debug).
@@ -85,11 +114,17 @@ fn apply_target(template: &mut Template, req: &proto::ExecuteRequest) -> Result<
     }
 }
 
-pub fn engine_service(config: EngineConfig) -> EngineServiceServer<EngineServiceImpl> {
-    EngineServiceServer::new(EngineServiceImpl {
-        config,
-        running: Arc::new(Mutex::new(HashMap::new())),
-    })
+pub fn engine_service(
+    config: EngineConfig,
+) -> InterceptedService<EngineServiceServer<EngineServiceImpl>, SharedTokenInterceptor> {
+    let expected = config.grpc_token.clone();
+    EngineServiceServer::with_interceptor(
+        EngineServiceImpl {
+            config,
+            running: Arc::new(Mutex::new(HashMap::new())),
+        },
+        SharedTokenInterceptor { expected },
+    )
 }
 
 pub struct EngineServiceImpl {

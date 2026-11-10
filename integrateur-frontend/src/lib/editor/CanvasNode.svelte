@@ -69,6 +69,18 @@
 	{#if data.breakpoint}
 		<span class="breakpoint" title="Point d'arrêt"></span>
 	{/if}
+	{#if data.issue}
+		<!-- Configuration incomplète (validation éditeur) : visible avant d'exécuter -->
+		<span
+			class="issue"
+			class:warn={data.issue === 'warning'}
+			title={data.issue === 'error'
+				? 'Configuration incomplète — voir l’onglet Problèmes'
+				: 'Avertissement — voir l’onglet Problèmes'}
+		>
+			!
+		</span>
+	{/if}
 	<div class="head">
 		<span class="icon">{@html iconSvg ?? ''}</span>
 		<span class="label" title={data.nodeType}>{data.label}</span>
@@ -239,6 +251,26 @@
 	.run.paused {
 		color: var(--color-amber-800);
 		background: var(--color-amber-50);
+	}
+	.issue {
+		position: absolute;
+		top: 6px;
+		right: 24px;
+		display: flex;
+		width: 15px;
+		height: 15px;
+		align-items: center;
+		justify-content: center;
+		border-radius: 50%;
+		background: var(--color-red-600, #dc2626);
+		box-shadow: 0 0 0 2px var(--color-white);
+		color: #fff;
+		font-size: 11px;
+		font-weight: 700;
+		line-height: 1;
+	}
+	.issue.warn {
+		background: var(--color-amber-500, #f59e0b);
 	}
 	.breakpoint {
 		position: absolute;

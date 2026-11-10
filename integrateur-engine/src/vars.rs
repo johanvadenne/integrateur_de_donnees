@@ -86,6 +86,12 @@ impl VarContext {
                 .ok_or_else(|| anyhow::anyhow!("variable de template inconnue : {name}"));
         }
         if let Some(name) = key.strip_prefix("env.") {
+            if !env_allowed(name) {
+                anyhow::bail!(
+                    "variable d'environnement non autorisée : {name} \
+                     (définir ENGINE_ENV_ALLOWLIST, ex. API_TOKEN,DB_HOST)"
+                );
+            }
             return std::env::var(name)
                 .map_err(|_| anyhow::anyhow!("variable d'environnement absente : {name}"));
         }
@@ -98,6 +104,17 @@ impl VarContext {
         }
         anyhow::bail!("placeholder invalide : {{{{{key}}}}} (attendu var./env./sys.)")
     }
+}
+
+/// Allowlist `ENGINE_ENV_ALLOWLIST` (noms séparés par des virgules). Vide = aucun
+/// `{{env.*}}` n'est résolu (S11 — empêche la lecture des secrets du processus).
+fn env_allowed(name: &str) -> bool {
+    let Ok(raw) = std::env::var("ENGINE_ENV_ALLOWLIST") else {
+        return false;
+    };
+    raw.split(',')
+        .map(str::trim)
+        .any(|entry| !entry.is_empty() && entry == name)
 }
 
 fn value_to_string(v: &Value) -> String {

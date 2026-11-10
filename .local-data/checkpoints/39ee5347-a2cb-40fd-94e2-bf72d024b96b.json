@@ -1,0 +1,1 @@
+{"completed":["source"],"pending_inputs":{"postgresql_mtecs0fw":{"input":[{"age":36,"nom":"Ada"},{"age":12,"nom":"Tim"}]},"majeurs":{"input":[{"age":36,"nom":"Ada"},{"age":12,"nom":"Tim"}]}},"remaining":{"source":0,"majeurs":0,"postgresql_mtecs0fw":0,"postgresql_mtecs016":0},"last_node":"source"}

@@ -73,14 +73,37 @@
 	let templateToCopy = $state<{ id: string; name: string } | null>(null);
 	let importInput = $state<HTMLInputElement | null>(null);
 
+	/** Nombre de pipelines par projet (audit UX : la colonne ne disait rien). */
+	let pipelineCounts = $state<Record<string, number>>({});
+
 	async function loadProjects() {
 		const ws = $currentWorkspace;
 		if (!ws) return;
 		const result = await api.get<Page<Project>>(`/api/workspaces/${ws.id}/projects?per_page=100`);
 		projects = result.items;
 		if (!selectedProject || !projects.some((p) => p.id === selectedProject?.id)) {
-			selectedProject = projects[0] ?? null;
+			// On rouvre le dernier projet consulté plutôt que le premier de la
+			// liste, qui était souvent un projet vide (audit UX).
+			const remembered = localStorage.getItem(`studio_project:${ws.id}`);
+			selectedProject = projects.find((p) => p.id === remembered) ?? projects[0] ?? null;
 		}
+		try {
+			const all = await api.get<{ id: string; project_id: string }[]>(
+				`/api/workspaces/${ws.id}/templates`
+			);
+			const counts: Record<string, number> = {};
+			for (const tpl of all) counts[tpl.project_id] = (counts[tpl.project_id] ?? 0) + 1;
+			pipelineCounts = counts;
+		} catch {
+			pipelineCounts = {};
+		}
+	}
+
+	/** Sélection d'un projet — mémorisée par workspace. */
+	function selectProject(project: Project) {
+		selectedProject = project;
+		const ws = $currentWorkspace;
+		if (ws) localStorage.setItem(`studio_project:${ws.id}`, project.id);
 	}
 
 	async function loadTemplates() {
@@ -194,6 +217,7 @@
 			<button
 				class="rounded-md px-1.5 text-neutral-400 transition hover:bg-neutral-100 hover:text-neutral-700"
 				title={$t('modal.new_project')}
+				aria-label={$t('modal.new_project')}
 				onclick={() => (projectModal = true)}
 			>
 				＋
@@ -212,10 +236,15 @@
 						project.id
 							? 'font-medium'
 							: 'text-neutral-600'}"
-						onclick={() => (selectedProject = project)}
+						onclick={() => selectProject(project)}
 					>
 						{project.name}
 					</button>
+					{#if pipelineCounts[project.id]}
+						<span class="shrink-0 px-1 text-xs text-neutral-400">
+							{pipelineCounts[project.id]}
+						</span>
+					{/if}
 					<button
 						class="hidden shrink-0 px-1 text-neutral-400 group-hover:block hover:text-neutral-700"
 						title={$t('migrate.copy_project')}
@@ -226,15 +255,17 @@
 				</div>
 			{/each}
 		</div>
-		<div class="border-t border-neutral-100 p-2">
-			<!-- Bouton primaire : action de départ, doit se voir (retour test) -->
-			<button
-				class="w-full rounded-lg bg-indigo-600 px-2 py-2 text-sm font-medium text-white transition hover:bg-indigo-500"
-				onclick={() => (projectModal = true)}
-			>
-				＋ {$t('modal.new_project')}
-			</button>
-		</div>
+		{#if projects.length === 0}
+			<div class="border-t border-neutral-100 p-2">
+				<!-- Amorçage seulement : ensuite le « + » du titre suffit (audit UX) -->
+				<button
+					class="w-full rounded-lg bg-indigo-600 px-2 py-2 text-sm font-medium text-white transition hover:bg-indigo-500"
+					onclick={() => (projectModal = true)}
+				>
+					＋ {$t('modal.new_project')}
+				</button>
+			</div>
+		{/if}
 	</div>
 
 	<!-- Templates du projet -->
@@ -299,11 +330,18 @@
 			</div>
 
 			{#if templates.length === 0}
-				<p
-					class="rounded-xl border border-dashed border-neutral-300 p-10 text-center text-sm text-neutral-400"
+				<!-- État vide utile : le message seul laissait sans prise (audit UX) -->
+				<div
+					class="flex flex-col items-center gap-3 rounded-xl border border-dashed border-neutral-300 p-10 text-center"
 				>
-					{$t('templates.empty')}
-				</p>
+					<p class="text-sm text-neutral-400">{$t('templates.empty')}</p>
+					<button
+						class="rounded-lg bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white transition hover:bg-indigo-500"
+						onclick={() => (templateModal = true)}
+					>
+						＋ {$t('modal.new_template')}
+					</button>
+				</div>
 			{:else}
 				<div class="overflow-x-auto rounded-xl border border-neutral-200 bg-white">
 					<table class="w-full text-sm">
@@ -317,7 +355,8 @@
 								{#if cols.total}<th class="px-4 py-2 text-right">{$t('pipe.col_total')}</th>{/if}
 								{#if cols.ok}<th class="px-4 py-2 text-right">{$t('pipe.col_ok')}</th>{/if}
 								{#if cols.ko}<th class="px-4 py-2 text-right">{$t('pipe.col_ko')}</th>{/if}
-								{#if cols.version}<th class="px-4 py-2 text-right">{$t('pipe.col_version')}</th>{/if}
+								{#if cols.version}<th class="px-4 py-2 text-right">{$t('pipe.col_version')}</th
+									>{/if}
 								<th class="px-4 py-2"></th>
 							</tr>
 						</thead>
@@ -361,13 +400,19 @@
 										</td>
 									{/if}
 									{#if cols.total}
-										<td class="px-4 py-2 text-right text-neutral-500">{template.total_executions}</td>
+										<td class="px-4 py-2 text-right text-neutral-500"
+											>{template.total_executions}</td
+										>
 									{/if}
 									{#if cols.ok}
 										<td class="px-4 py-2 text-right text-emerald-600">{template.success_count}</td>
 									{/if}
 									{#if cols.ko}
-										<td class="px-4 py-2 text-right {template.error_count > 0 ? 'text-red-600' : 'text-neutral-400'}">
+										<td
+											class="px-4 py-2 text-right {template.error_count > 0
+												? 'text-red-600'
+												: 'text-neutral-400'}"
+										>
 											{template.error_count}
 										</td>
 									{/if}
@@ -387,7 +432,9 @@
 										</td>
 									{/if}
 									<td class="px-4 py-2">
-										<div class="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100">
+										<div
+											class="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100"
+										>
 											<button
 												class="px-1 text-neutral-400 hover:text-neutral-700"
 												title={$t('migrate.export')}
@@ -418,10 +465,7 @@
 <CreateProjectModal bind:open={projectModal} oncreated={onProjectCreated} />
 <CreateTemplateModal bind:open={templateModal} projectId={selectedProject?.id} oncreated={open} />
 <CopyProjectModal bind:open={copyProjectModal} project={projectToCopy} />
-<CopyTemplateModal
-	bind:open={copyTemplateModal}
-	template={templateToCopy as unknown as Template}
-/>
+<CopyTemplateModal bind:open={copyTemplateModal} template={templateToCopy as unknown as Template} />
 
 <input
 	bind:this={importInput}

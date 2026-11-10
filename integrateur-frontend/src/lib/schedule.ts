@@ -33,7 +33,11 @@ function localToUtc(time: string, weekday: number | null): { h: number; m: numbe
 }
 
 /** Heure/jour UTC (champs cron) → équivalents locaux pour l'affichage. */
-function utcToLocal(h: number, m: number, weekday: number | null): { h: number; m: number; dow: number } {
+function utcToLocal(
+	h: number,
+	m: number,
+	weekday: number | null
+): { h: number; m: number; dow: number } {
 	const now = new Date();
 	const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), h, m));
 	if (weekday !== null) d.setUTCDate(d.getUTCDate() + ((weekday - d.getUTCDay() + 7) % 7));
@@ -77,10 +81,80 @@ export function cronToText(expr: string, t: (k: string) => string): string {
 		const l = utcToLocal(hr, m, null);
 		return `${t('sched.every_day')} ${t('sched.at_time')} ${pad(l.h)}:${pad(l.m)}`;
 	}
-	const d = num(dow);
-	if (hr !== null && m !== null && d !== null) {
-		const l = utcToLocal(hr, m, d % 7);
-		return `${t('sched.every_week')} ${t(`sched.day_${l.dow}`)} ${t('sched.at_time')} ${pad(l.h)}:${pad(l.m)}`;
+	// Un ou plusieurs jours de semaine (un type de planification peut en lister
+	// plusieurs : « 1,3 » = lundi et mercredi).
+	const days = dow.split(',').map(num);
+	if (hr !== null && m !== null && days.length > 0 && days.every((d) => d !== null)) {
+		const converted = (days as number[]).map((d) => utcToLocal(hr, m, d % 7));
+		const names = converted.map((l) => t(`sched.day_${l.dow}`)).join(', ');
+		const first = converted[0];
+		return `${t('sched.every_week')} ${names} ${t('sched.at_time')} ${pad(first.h)}:${pad(first.m)}`;
 	}
 	return expr;
+}
+
+// ---------------------------------------------------------------------------
+// Types de planification = JOURS seulement (retour test 05)
+// ---------------------------------------------------------------------------
+// Un « type de planification » ne dit plus QUAND dans la journée, seulement
+// QUELS JOURS : il est stocké comme un cron dont la minute et l'heure sont des
+// remplisseurs (`0 0`) — seuls les 3 derniers champs comptent, exprimés en
+// jours LOCAUX. L'heure est choisie à la création de la planification, et c'est
+// la combinaison des deux qui produit le cron UTC envoyé au serveur.
+
+/** Décalage local→UTC en jours (-1, 0 ou +1) pour une heure locale donnée. */
+function dayShift(time: string): number {
+	const [h, m] = (time || '00:00').split(':').map((x) => parseInt(x, 10) || 0);
+	const now = new Date();
+	const d = new Date(now.getFullYear(), now.getMonth(), now.getDate(), h, m);
+	const delta = (d.getUTCDay() - d.getDay() + 7) % 7;
+	return delta === 6 ? -1 : delta; // 6 = la veille en UTC
+}
+
+/** Les 3 champs « jours » (jour-du-mois, mois, jour-de-semaine) d'un cron. */
+export function cronDays(expr: string): string {
+	const parts = expr.trim().split(/\s+/);
+	return parts.length === 5 ? parts.slice(2).join(' ') : '* * *';
+}
+
+/** Motif de jours (local) + heure locale → cron 5 champs en UTC. */
+export function cronFromDaysAndTime(days: string, time: string): string {
+	const [h, m] = (time || '00:00').split(':').map((x) => parseInt(x, 10) || 0);
+	const now = new Date();
+	const local = new Date(now.getFullYear(), now.getMonth(), now.getDate(), h, m);
+	const shift = dayShift(time);
+	const [dom, mon, dow] = days.trim().split(/\s+/);
+
+	// Le décalage de fuseau peut faire basculer l'exécution au jour UTC voisin.
+	const shiftDow = (field: string): string =>
+		field === '*'
+			? field
+			: field
+					.split(',')
+					.map((d) => String(((((parseInt(d, 10) || 0) + shift) % 7) + 7) % 7))
+					.join(',');
+	// Jour du mois : décalage modulo 31 (approximation assumée pour les mois courts).
+	const shiftDom = (field: string): string =>
+		field === '*'
+			? field
+			: field
+					.split(',')
+					.map((d) => String((((((parseInt(d, 10) || 1) - 1 + shift) % 31) + 31) % 31) + 1))
+					.join(',');
+
+	return `${local.getUTCMinutes()} ${local.getUTCHours()} ${shiftDom(dom)} ${mon} ${shiftDow(dow)}`;
+}
+
+/** Texte lisible d'un motif de jours, sans heure (« Chaque lundi, mercredi »). */
+export function daysToText(days: string, t: (k: string) => string): string {
+	const [dom, mon, dow] = days.trim().split(/\s+/);
+	if (mon !== '*') return days;
+	if (dom !== '*' && dow === '*') return `${t('sched.days_month_prefix')} ${dom}`;
+	if (dom !== '*') return days;
+	if (dow === '*') return t('sched.every_day');
+	const names = dow
+		.split(',')
+		.map((d) => t(`sched.day_${(((parseInt(d, 10) || 0) % 7) + 7) % 7}`))
+		.join(', ');
+	return `${t('sched.every_week')} ${names}`;
 }

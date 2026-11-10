@@ -16,12 +16,13 @@ use crate::AppState;
 
 type Overrides = BTreeMap<String, Value>;
 
-/// GET /api/settings/instance
+/// GET /api/settings/instance — admin d'instance uniquement (S14 : secrets SMTP).
 pub async fn get_instance(
     state: web::Data<AppState>,
-    _user: AuthUser,
+    user: AuthUser,
 ) -> Result<HttpResponse, AppError> {
     let pool = state.pool()?;
+    require_instance_admin(pool, user.0.sub).await?;
     let instance = load(pool, "SELECT key, value FROM settings_instance", None).await?;
     Ok(HttpResponse::Ok().json(merge(vec![("instance", instance)])))
 }

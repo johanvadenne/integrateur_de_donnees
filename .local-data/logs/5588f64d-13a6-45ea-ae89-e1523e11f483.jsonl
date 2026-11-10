@@ -1,0 +1,7 @@
+{"node_id":"source_inline","ts":1788088739929,"type":"node_started"}
+{"bytes_out":16,"duration_ms":0,"node_id":"source_inline","rows_out":2,"ts":1788088739929,"type":"node_completed"}
+{"columns":["id"],"node_id":"source_inline","rows":[{"id":1},{"id":2}],"ts":1788088739929,"type":"data_preview"}
+{"checkpoint_id":"5588f64d-13a6-45ea-ae89-e1523e11f483-1","node_id":"source_inline","ts":1788088739931,"type":"checkpoint"}
+{"node_id":"ecriture_pg","ts":1788088739931,"type":"node_started"}
+{"error":"écriture PostgreSQL : db error","node_id":"ecriture_pg","pipeline_stopped":true,"ts":1788088740006,"type":"node_failed"}
+{"error":"écriture PostgreSQL : db error","failed_node_id":"ecriture_pg","ts":1788088740006,"type":"pipeline_failed"}

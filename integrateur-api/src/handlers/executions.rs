@@ -47,7 +47,10 @@ pub async fn execute(
     let pool = state.pool()?;
     let template_id = path.into_inner();
     let body = body.map(|b| b.into_inner()).unwrap_or_default();
-    rbac::require_template(pool, template_id, user.0.sub, WsRole::Editor).await?;
+    // SB1 : exécution = données/credentials → membership workspace, pas ACL seule.
+    // Routes: POST /api/templates/{id}/execute. Tables: user_workspaces.
+    // Instruction user: « ok tu peux maintenant continuer ».
+    rbac::require_template_ws(pool, template_id, user.0.sub, WsRole::Editor).await?;
 
     let mode = match body.mode.as_deref() {
         None | Some("dev") => "dev",
@@ -266,8 +269,12 @@ pub async fn cancel(
     }
 
     let response =
-        crate::grpc::cancel_execution(&state.config.engine_grpc_url, &execution_id.to_string())
-            .await?;
+        crate::grpc::cancel_execution(
+            &state.config.engine_grpc_url,
+            state.config.engine_grpc_token.as_deref(),
+            &execution_id.to_string(),
+        )
+        .await?;
     if response.cancelled {
         // L'executor mettra aussi à jour via le flux ; ceinture et bretelles
         let _ = sqlx::query(
@@ -420,7 +427,12 @@ async fn load_authorized_with_role(
     .await?;
     let execution = execution.ok_or_else(|| AppError::NotFound("exécution introuvable".into()))?;
 
-    rbac::require_template(pool, execution.template_id, user.0.sub, min).await?;
+    // cancel/resume (Editor+) : membership workspace (SB1) ; lecture (Viewer) : ACL OK.
+    if min >= WsRole::Editor {
+        rbac::require_template_ws(pool, execution.template_id, user.0.sub, min).await?;
+    } else {
+        rbac::require_template(pool, execution.template_id, user.0.sub, min).await?;
+    }
     Ok(execution)
 }
 

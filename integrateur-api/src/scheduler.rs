@@ -229,8 +229,10 @@ async fn poll_connector_watchers(state: &AppState, pool: &PgPool) -> anyhow::Res
             }
         };
 
+        // Spawné depuis main. Tables: triggers. Instruction: « ok tu peux maintenant continuer ».
         let response = match crate::grpc::poll_trigger(
             &state.config.engine_grpc_url,
+            state.config.engine_grpc_token.as_deref(),
             &source,
             connection,
             config.to_string(),

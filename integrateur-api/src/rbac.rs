@@ -222,6 +222,28 @@ pub async fn require_template(
     }
 }
 
+/// Accès *données/exécution* (SB1) : exige un rôle **workspace** minimal.
+/// L'ACL seule (conception partagée à un non-membre) ne suffit pas — évite
+/// l'exfiltration de credentials/données via execute/debug/resume.
+/// Appelants : handlers/executions (execute/cancel/resume), handlers/debug.
+/// Tables : user_workspaces, templates↔projects. Instruction user : « ok tu peux maintenant continuer ».
+pub async fn require_template_ws(
+    pool: &PgPool,
+    template_id: Uuid,
+    user_id: Uuid,
+    min: WsRole,
+) -> Result<(Uuid, Uuid, WsRole), AppError> {
+    let (ws_id, project_id) = ws_of_template(pool, template_id).await?;
+    let role = ws_role(pool, ws_id, user_id)
+        .await?
+        .ok_or_else(|| AppError::NotFound("template introuvable".into()))?;
+    if role >= min {
+        Ok((ws_id, project_id, role))
+    } else {
+        Err(AppError::Forbidden)
+    }
+}
+
 /// Génère un slug URL-safe : minuscules + tirets + suffixe aléatoire court.
 pub fn slugify(name: &str) -> String {
     let base: String = name

@@ -67,6 +67,28 @@ pub async fn execute(
     } else {
         inputs
     };
+    // Mode test (retour test 06) : les requêtes libres autour du nœud
+    // (`pre_sql`/`post_sql`) et le vidage de table modifient la base — on les
+    // retire du dry-run, y compris sur un nœud en lecture.
+    let sandboxed;
+    let config = if env.dry_run
+        && node_type.starts_with("connector/")
+        && ["pre_sql", "post_sql", "truncate"]
+            .iter()
+            .any(|key| config.get(key).is_some())
+    {
+        let mut copy = config.clone();
+        if let Some(object) = copy.as_object_mut() {
+            object.remove("pre_sql");
+            object.remove("post_sql");
+            object.remove("truncate");
+        }
+        sandboxed = copy;
+        &sandboxed
+    } else {
+        config
+    };
+
     // Mode test (retour test 04) : une écriture ne modifie rien, les lignes
     // passent telles quelles (le log « écriture simulée » est émis par
     // l'orchestrateur, qui a l'émetteur d'événements).

@@ -1,8 +1,9 @@
 <script lang="ts">
 	/**
 	 * Configuration du nœud (tiroir bas). Retour test 05 : sous-onglets
-	 * verticaux à droite — Connexion / Lecture-Écriture / Mapping (connecteurs)
-	 * puis Paramètres. Plus de bouton « Supprimer » ni « Historique » ici.
+	 * verticaux — Connexion / Lecture-Écriture / Mapping (connecteurs) puis
+	 * Paramètres. Plus de bouton « Supprimer » ni « Historique » ici.
+	 * Retour test 06 : la colonne d'onglets passe à GAUCHE du contenu.
 	 */
 	import {
 		CONNECTOR_SERVICES,
@@ -301,7 +302,8 @@
 					onclick={() => onRunNode?.({ mode: 'pinned' })}
 				>
 					▶ {$t('run_node.pinned')}
-					{#if pinnedInput}<span class="font-normal text-neutral-400">({pinnedInput.rows.length})</span
+					{#if pinnedInput}<span class="font-normal text-neutral-400"
+							>({pinnedInput.rows.length})</span
 						>{/if}
 				</button>
 				<button
@@ -333,14 +335,35 @@
 	{/if}
 {/snippet}
 
-<div class="flex h-full flex-col bg-white {layout === 'side' ? 'w-72 border-l border-neutral-200' : 'w-full'}">
+<div
+	class="flex h-full flex-col bg-white {layout === 'side'
+		? 'w-72 border-l border-neutral-200'
+		: 'w-full'}"
+>
 	<div class="border-b border-neutral-100 px-3 py-2">
 		<p class="truncate text-sm font-medium">{def.label}</p>
 		<p class="truncate font-mono text-xs text-neutral-400">{node.nodeType} · {node.id}</p>
 	</div>
 
-	<!-- Contenu à gauche + sous-onglets verticaux à droite (retour test 05) -->
+	<!-- Sous-onglets verticaux à gauche + contenu à droite (retour test 06) -->
 	<div class="flex min-h-0 flex-1">
+		{#if tabs.length > 1}
+			<div
+				class="flex w-32 shrink-0 flex-col gap-1 border-r border-neutral-100 bg-neutral-50/50 p-2"
+			>
+				{#each tabs as tabKey (tabKey)}
+					<button
+						class="rounded-lg px-2 py-1.5 text-left text-xs transition {subtab === tabKey
+							? 'bg-indigo-600 font-medium text-white'
+							: 'text-neutral-600 hover:bg-neutral-100'}"
+						onclick={() => (subtab = tabKey)}
+					>
+						{$t(tabLabel[tabKey])}
+					</button>
+				{/each}
+			</div>
+		{/if}
+
 		<div class="min-w-0 flex-1 space-y-3 overflow-auto p-4">
 			{#key node.id + subtab}
 				{#if subtab === 'connection'}
@@ -354,20 +377,5 @@
 				{/if}
 			{/key}
 		</div>
-
-		{#if tabs.length > 1}
-			<div class="flex w-32 shrink-0 flex-col gap-1 border-l border-neutral-100 bg-neutral-50/50 p-2">
-				{#each tabs as tabKey (tabKey)}
-					<button
-						class="rounded-lg px-2 py-1.5 text-left text-xs transition {subtab === tabKey
-							? 'bg-indigo-600 font-medium text-white'
-							: 'text-neutral-600 hover:bg-neutral-100'}"
-						onclick={() => (subtab = tabKey)}
-					>
-						{$t(tabLabel[tabKey])}
-					</button>
-				{/each}
-			</div>
-		{/if}
 	</div>
 </div>

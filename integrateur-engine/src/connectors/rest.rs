@@ -88,6 +88,7 @@ pub async fn graphql(
 ) -> anyhow::Result<Outputs> {
     let p = resolve_connection(config, connections)?;
     let url = req_str(&p, "url")?;
+    crate::ssrf::validate_outbound_url(url)?;
     let query = req_str(&p, "query")?;
     let variables = p.get("variables").cloned().unwrap_or_else(|| json!({}));
 
@@ -469,6 +470,7 @@ pub async fn discord(
         "send" => {
             let contents = messages(&p, &rows, "content");
             if let Some(webhook) = p.get("webhook_url").and_then(Value::as_str) {
+                crate::ssrf::validate_outbound_url(webhook)?;
                 for content in contents {
                     send_ok(client()?.post(webhook).json(&json!({ "content": content }))).await?;
                 }
@@ -559,6 +561,7 @@ pub async fn oauth_request(
     let p = resolve_connection(config, connections)?;
     let token = access_token(&p)?;
     let url = req_str(&p, "url")?;
+    crate::ssrf::validate_outbound_url(url)?;
     let method = p
         .get("method")
         .and_then(Value::as_str)

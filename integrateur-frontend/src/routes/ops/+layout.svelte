@@ -18,8 +18,8 @@
 		ready = await ensureReady();
 	});
 
+	// Retour test 05 : plus de vue d'ensemble — les exécutions ouvrent l'espace.
 	const nav = [
-		{ href: '/ops', key: 'ops.overview' },
 		{ href: '/ops/executions', key: 'nav.executions' },
 		{ href: '/ops/logs', key: 'nav.logs' },
 		{ href: '/ops/schedule', key: 'nav.schedule' },
@@ -27,7 +27,7 @@
 	];
 
 	function isActive(href: string): boolean {
-		return href === '/ops' ? page.url.pathname === '/ops' : page.url.pathname.startsWith(href);
+		return page.url.pathname.startsWith(href);
 	}
 </script>
 

@@ -9,7 +9,14 @@
 	import { page } from '$app/state';
 
 	import { api } from '$lib/api/client';
-	import type { Execution, LogsResponse, Page, Template, TemplateVersion } from '$lib/api/types';
+	import type {
+		Execution,
+		LogsResponse,
+		Page,
+		Project,
+		Template,
+		TemplateVersion
+	} from '$lib/api/types';
 	import ApiPublishModal from '$lib/components/ApiPublishModal.svelte';
 	import NodeInspector from '$lib/components/NodeInspector.svelte';
 	import NodeLibrary from '$lib/components/NodeLibrary.svelte';
@@ -24,6 +31,8 @@
 	} from '$lib/editor/rete';
 	import { icon as svgIcon } from '$lib/icons';
 	import { t } from '$lib/i18n';
+	import { statusLabel } from '$lib/labels';
+	import { validateGraph, type Issue } from '$lib/editor/validate';
 	import { getAccessToken } from '$lib/stores/auth';
 	import { clearDraft, loadDraft, saveDraft } from '$lib/stores/draft';
 	import {
@@ -78,12 +87,57 @@
 	let draftTimer: ReturnType<typeof setTimeout> | null = null;
 
 	let drawerOpen = $state(false);
-	let drawerTab = $state<'config' | 'console' | 'history' | 'data'>('console');
+	let drawerTab = $state<'config' | 'console' | 'history' | 'data' | 'issues'>('console');
+	/** Problèmes de configuration détectés avant exécution (audit UX). */
+	let issues = $state<Issue[]>([]);
+	/** Nom du nœud figé à la validation (lire editorApi dans le markup le rendrait faussement réactif). */
+	let issueLabels = $state<Record<string, string>>({});
+	const blockingIssues = $derived(issues.filter((i) => i.severity === 'error'));
 	let shareOpen = $state(false);
 	let apiOpen = $state(false);
 	let published = $state(false);
 	// Panneau droit rabattable (retour test 05) — la gouttière reste visible.
 	let inspectorCollapsed = $state(false);
+	// Bibliothèque repliable (ux-analyse-2).
+	let libraryCollapsed = $state(false);
+	let projectName = $state<string | null>(null);
+
+	// Tiroir bas redimensionnable à la souris (retour test 05) : hauteur en px,
+	// mémorisée par navigateur, bornée pour que canvas et barre restent visibles.
+	const DRAWER_MIN = 96;
+	let drawerHeight = $state(224);
+	let drawerResizing = $state(false);
+
+	function drawerMax(): number {
+		return typeof window === 'undefined' ? 600 : Math.max(DRAWER_MIN, window.innerHeight - 220);
+	}
+
+	function startDrawerResize(event: PointerEvent) {
+		event.preventDefault();
+		drawerResizing = true;
+		const startY = event.clientY;
+		const startHeight = drawerHeight;
+		const move = (e: PointerEvent) => {
+			// Le tiroir grandit vers le haut : déplacer la poignée vers le haut
+			// (clientY décroissant) augmente la hauteur.
+			drawerHeight = Math.min(
+				drawerMax(),
+				Math.max(DRAWER_MIN, startHeight + (startY - e.clientY))
+			);
+		};
+		const up = () => {
+			drawerResizing = false;
+			window.removeEventListener('pointermove', move);
+			window.removeEventListener('pointerup', up);
+			try {
+				localStorage.setItem('studio_drawer_h', String(Math.round(drawerHeight)));
+			} catch {
+				/* stockage indisponible : hauteur non mémorisée */
+			}
+		};
+		window.addEventListener('pointermove', move);
+		window.addEventListener('pointerup', up);
+	}
 
 	// Aperçu des données par nœud (T-094), rempli par les événements data_preview
 	type Preview = { columns: string[]; rows: unknown[] };
@@ -213,13 +267,25 @@
 				(nodeId) => {
 					selectedNode = nodeId ? (editorApi?.getNode(nodeId) ?? null) : null;
 				},
-				() => markDirty()
+				() => markDirty(),
+				// Câblage refusé (retour test 06) : lecture = source, écriture = puits
+				(reason) => toast('info', $t(`canvas.reject_${reason}`))
 			).then(async (api) => {
 				editorApi = api;
 				await loadTemplate(id);
 			});
 		} else if (loadedId !== id) {
 			loadTemplate(id);
+		}
+	});
+
+	// Hauteur du tiroir mémorisée (retour test 05).
+	$effect(() => {
+		try {
+			const saved = Number(localStorage.getItem('studio_drawer_h'));
+			if (saved >= DRAWER_MIN) drawerHeight = Math.min(drawerMax(), saved);
+		} catch {
+			/* stockage indisponible : hauteur par défaut */
 		}
 	});
 
@@ -241,8 +307,24 @@
 		if (loadedId && graph && template) saveDraft(loadedId, graph, template.current_version);
 	});
 
+	/** Revalide le graphe et pose les pastilles sur les nœuds concernés. */
+	function revalidate() {
+		const graph = currentGraph(true);
+		if (!graph) return;
+		issues = validateGraph(graph);
+		issueLabels = Object.fromEntries(
+			issues.map((issue) => [issue.nodeId, editorApi?.getNode(issue.nodeId)?.label ?? issue.nodeId])
+		);
+		const levels: Record<string, 'error' | 'warning'> = {};
+		for (const issue of issues) {
+			if (levels[issue.nodeId] !== 'error') levels[issue.nodeId] = issue.severity;
+		}
+		editorApi?.setIssues(levels);
+	}
+
 	function markDirty() {
 		dirty = true;
+		revalidate();
 		pushHistory();
 		// Brouillon autosauvegardé (débouncé)
 		if (draftTimer) clearTimeout(draftTimer);
@@ -332,7 +414,17 @@
 		);
 		template = detail.template;
 		published = detail.template.published ?? false;
+		projectName = null;
 		openTab({ id, name: template.name });
+		// Nom du projet dans l'en-tête (ux-analyse-2) — non bloquant si l'appel échoue.
+		api.get<Project>(`/api/projects/${template.project_id}`).then(
+			(project) => {
+				if (loadedId === id) projectName = project.name;
+			},
+			() => {
+				/* projet inaccessible : on garde le titre pipeline seul */
+			}
+		);
 
 		let graph: TemplateGraph = EXAMPLE;
 		if (detail.latest_version) {
@@ -359,6 +451,7 @@
 		history = [];
 		historyIndex = -1;
 		pushHistory(true); // instantané de départ (cible du premier Ctrl+Z)
+		revalidate();
 		await refreshExecutions();
 	}
 
@@ -392,7 +485,9 @@
 		if (value && typeof value === 'object') {
 			return `{${Object.keys(value as object)
 				.sort()
-				.map((k) => `${JSON.stringify(k)}:${stableStringify((value as Record<string, unknown>)[k])}`)
+				.map(
+					(k) => `${JSON.stringify(k)}:${stableStringify((value as Record<string, unknown>)[k])}`
+				)
 				.join(',')}}`;
 		}
 		return JSON.stringify(value) ?? 'null';
@@ -483,6 +578,24 @@
 
 	async function run() {
 		error = null;
+		revalidate();
+		if (blockingIssues.length > 0) {
+			drawerTab = 'issues';
+			drawerOpen = true;
+			const first = blockingIssues[0];
+			const summary = `${issueLabels[first.nodeId] ?? first.nodeId} — ${first.message}`;
+			if (
+				!confirm(
+					`${blockingIssues.length} ${$t('issues.blocking')}
+
+${summary}
+
+${$t('issues.run_anyway')}`
+				)
+			) {
+				return;
+			}
+		}
 		if (dirty || template?.current_version === 0) await publish();
 		if (error || !loadedId) return;
 		try {
@@ -947,7 +1060,11 @@
 <div class="flex h-full flex-col">
 	<!-- Barre d'outils de l'éditeur -->
 	<div class="flex items-center gap-3 border-b border-neutral-200 bg-white px-3 py-1.5">
-		<h1 class="flex max-w-72 items-center gap-1.5 truncate text-sm font-semibold">
+		<h1 class="flex max-w-96 items-center gap-1.5 truncate text-sm font-semibold">
+			{#if projectName}
+				<span class="truncate font-normal text-neutral-400" title={projectName}>{projectName}</span>
+				<span class="font-normal text-neutral-300">/</span>
+			{/if}
 			<span class="truncate">{template?.name ?? '…'}</span>
 			<span class="font-normal text-neutral-400">
 				v{template?.current_version ?? 0}{dirty ? ` · ${$t('editor.unsaved')}` : ''}
@@ -1001,12 +1118,14 @@
 
 		<div class="flex-1"></div>
 
-		<input
-			type="text"
-			bind:value={commitMessage}
-			placeholder={$t('editor.commit_placeholder')}
-			class="w-48 rounded-lg border border-neutral-200 px-2.5 py-1 text-xs focus:border-neutral-400 focus:outline-none"
-		/>
+		{#if dirty}
+			<input
+				type="text"
+				bind:value={commitMessage}
+				placeholder={$t('editor.commit_placeholder')}
+				class="w-48 rounded-lg border border-neutral-200 px-2.5 py-1 text-xs focus:border-neutral-400 focus:outline-none"
+			/>
+		{/if}
 		<button
 			class="tb-btn rounded-lg border border-neutral-300 px-3 py-1 text-xs font-medium transition hover:bg-neutral-100"
 			title={$t('publish.title')}
@@ -1129,7 +1248,11 @@
 	<!-- Zone principale : bibliothèque | canvas | inspecteur -->
 	<div class="flex min-h-0 flex-1">
 		<div class:hidden={view !== 'visual'} class="contents">
-			<NodeLibrary onAdd={addNode} />
+			<NodeLibrary
+				onAdd={addNode}
+				collapsed={libraryCollapsed}
+				onToggle={() => (libraryCollapsed = !libraryCollapsed)}
+			/>
 			<div class="relative min-w-0 flex-1">
 				<div
 					bind:this={canvasElement}
@@ -1190,7 +1313,9 @@
 					{/key}
 				{:else}
 					<!-- Sans sélection : vue pipeline (planification), toujours accessible -->
-					<div class="flex w-72 shrink-0 flex-col overflow-auto border-l border-neutral-200 bg-white p-3">
+					<div
+						class="flex w-72 shrink-0 flex-col overflow-auto border-l border-neutral-200 bg-white p-3"
+					>
 						<p class="mb-3 text-xs text-neutral-400">{$t('editor.inspector_hint')}</p>
 						{#if templateId}
 							<TriggersPanel {templateId} />
@@ -1210,8 +1335,20 @@
 		{/if}
 	</div>
 
-	<!-- Drawer bas : console + historique -->
+	<!-- Drawer bas : config + console + données + historique -->
 	<div class="border-t border-neutral-200 bg-white">
+		<!-- Poignée de redimensionnement (retour test 05) -->
+		{#if drawerOpen}
+			<div
+				class="h-1.5 w-full cursor-row-resize transition {drawerResizing
+					? 'bg-indigo-400'
+					: 'bg-transparent hover:bg-indigo-200'}"
+				role="separator"
+				aria-orientation="horizontal"
+				title={$t('editor.drawer_resize')}
+				onpointerdown={startDrawerResize}
+			></div>
+		{/if}
 		<div class="flex items-center gap-1 px-2 py-1">
 			<button
 				class="rounded px-2 py-0.5 text-xs {drawerOpen && drawerTab === 'config'
@@ -1225,6 +1362,24 @@
 			>
 				⚙ {$t('editor.config_tab')}
 			</button>
+			{#if issues.length > 0}
+				<button
+					class="rounded px-2 py-0.5 text-xs {drawerOpen && drawerTab === 'issues'
+						? blockingIssues.length
+							? 'bg-red-100 font-medium text-red-700'
+							: 'bg-amber-100 font-medium text-amber-800'
+						: blockingIssues.length
+							? 'text-red-600 hover:text-red-700'
+							: 'text-amber-700 hover:text-amber-800'}"
+					onclick={() => {
+						const wasOpenHere = drawerOpen && drawerTab === 'issues';
+						drawerTab = 'issues';
+						drawerOpen = !wasOpenHere;
+					}}
+				>
+					⚠ {$t('issues.tab')} ({issues.length})
+				</button>
+			{/if}
 			<button
 				class="rounded px-2 py-0.5 text-xs {drawerOpen && drawerTab === 'console'
 					? 'bg-neutral-100 font-medium'
@@ -1272,9 +1427,7 @@
 		</div>
 
 		{#if drawerOpen}
-			<div class="overflow-auto border-t border-neutral-100 {drawerTab === 'config'
-				? 'h-80'
-				: 'h-56'}">
+			<div class="overflow-auto border-t border-neutral-100" style="height:{drawerHeight}px">
 				{#if drawerTab === 'config'}
 					{#if selectedNode}
 						{#key selectedNode.id}
@@ -1294,6 +1447,30 @@
 					{:else}
 						<p class="p-6 text-center text-sm text-neutral-400">{$t('editor.config_pick')}</p>
 					{/if}
+				{:else if drawerTab === 'issues'}
+					<ul class="divide-y divide-neutral-50 p-2 text-xs">
+						{#each issues as issue (issue.nodeId + issue.message)}
+							<li>
+								<button
+									class="flex w-full items-start gap-2 rounded px-2 py-1.5 text-left hover:bg-neutral-50"
+									onclick={() => {
+										editorApi?.selectNode(issue.nodeId);
+										selectedNode = editorApi?.getNode(issue.nodeId) ?? null;
+										drawerTab = 'config';
+									}}
+								>
+									<span class={issue.severity === 'error' ? 'text-red-600' : 'text-amber-600'}>
+										{issue.severity === 'error' ? '✗' : '⚠'}
+									</span>
+									<span class="min-w-0 flex-1">
+										<span class="font-medium">{issueLabels[issue.nodeId] ?? issue.nodeId}</span>
+										<span class="text-neutral-500"> — {issue.message}</span>
+									</span>
+									<span class="shrink-0 font-mono text-neutral-300">{issue.nodeId}</span>
+								</button>
+							</li>
+						{/each}
+					</ul>
 				{:else if drawerTab === 'console'}
 					<div class="flex h-full flex-col bg-zinc-900">
 						<!-- Filtres : gravité + nœud (échelle zinc = terminal sombre constant) -->
@@ -1396,6 +1573,17 @@
 						{/if}
 					</div>
 				{:else}
+					<!-- Accès aux logs du pipeline depuis l'éditeur (retour test 05) -->
+					{#if templateId}
+						<div class="flex justify-end px-3 pt-2">
+							<a
+								class="text-xs text-indigo-600 hover:underline"
+								href="/ops/logs?template={templateId}"
+							>
+								{$t('editor.open_logs')} →
+							</a>
+						</div>
+					{/if}
 					<ul class="divide-y divide-neutral-50 p-2">
 						{#each executions as execution (execution.id)}
 							<li class="flex items-center gap-2 py-1 text-xs">
@@ -1406,13 +1594,21 @@
 										: ''}"
 									onclick={() => watch(execution.id)}
 								>
-									<span class="font-medium {statusColor(execution.status)}">{execution.status}</span
+									<span class="font-medium {statusColor(execution.status)}"
+										>{statusLabel($t, execution.status)}</span
 									>
 									<span class="ml-2 text-neutral-400">
 										v{execution.version_number} · {new Date(execution.created_at).toLocaleString()}
 										{#if execution.duration_ms != null}· {execution.duration_ms} ms{/if}
 									</span>
 								</button>
+								<a
+									class="shrink-0 rounded-lg border border-neutral-200 px-2 py-0.5 text-neutral-500 hover:bg-neutral-50"
+									title={$t('editor.open_logs')}
+									href="/ops/logs?execution={execution.id}"
+								>
+									☰
+								</a>
 								<!-- Reprise sans objet pour une exécution partielle de nœud -->
 								{#if (execution.status === 'error' || execution.status === 'cancelled') && execution.trigger_type !== 'node'}
 									<button

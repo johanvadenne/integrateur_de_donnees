@@ -18,6 +18,11 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
                     .route("/register", web::post().to(auth::register))
                     .route("/login", web::post().to(auth::login))
                     .route("/login/{provider}", web::post().to(auth::oauth_login))
+                    .route(
+                        "/forgot-password",
+                        web::post().to(auth::forgot_password),
+                    )
+                    .route("/reset-password", web::post().to(auth::reset_password))
                     .route("/refresh", web::post().to(auth::refresh))
                     .route("/logout", web::post().to(auth::logout)),
             )

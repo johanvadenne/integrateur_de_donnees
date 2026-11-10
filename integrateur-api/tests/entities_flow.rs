@@ -11,6 +11,7 @@ use serde_json::{json, Value};
 const TEST_KEY: &str = "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f";
 
 fn test_config() -> AppConfig {
+    // Tests entities_flow. Instruction user: « ok tu peux maintenant continuer ».
     AppConfig {
         host: "127.0.0.1".into(),
         port: 0,
@@ -19,6 +20,7 @@ fn test_config() -> AppConfig {
         jwt_secret: "secret-de-test".into(),
         encryption_key: Some(TEST_KEY.into()),
         engine_grpc_url: "http://127.0.0.1:59999".into(),
+        engine_grpc_token: None,
         data_dir: "./data".into(),
         cors_allowed_origin: None,
         api_public_url: "http://localhost:8081".into(),
@@ -65,6 +67,9 @@ async fn entities_flow() {
             .app_data(web::Data::new(AppState {
                 db: Some(pool.clone()),
                 config: test_config(),
+                rate_limiter: std::sync::Arc::new(
+                    integrateur_api::rate_limit::RateLimiter::new(1000, 60),
+                ),
             }))
             .configure(routes::configure),
     )

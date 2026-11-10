@@ -33,7 +33,14 @@ pub async fn launch(state: AppState, execution_id: Uuid, request: proto::Execute
     .await;
 
     let mut stream =
-        match crate::grpc::execute_pipeline(&state.config.engine_grpc_url, request).await {
+        // Callers: launch/start_execution. Tables: executions. Instruction: « ok tu peux maintenant continuer ».
+        match crate::grpc::execute_pipeline(
+            &state.config.engine_grpc_url,
+            state.config.engine_grpc_token.as_deref(),
+            request,
+        )
+        .await
+        {
             Ok(s) => s,
             Err(e) => {
                 finalize(&pool, execution_id, "error", Some(&e.to_string()), None).await;

@@ -10,18 +10,25 @@ pub mod middleware;
 pub mod models;
 pub mod notifier;
 pub mod oauth;
+pub mod rate_limit;
 pub mod rbac;
 pub mod repository;
 pub mod routes;
 pub mod scheduler;
 pub mod settings;
+pub mod ssrf;
+
+use std::sync::Arc;
 
 use errors::AppError;
+use rate_limit::RateLimiter;
 
 #[derive(Clone)]
 pub struct AppState {
     pub db: Option<sqlx::PgPool>,
     pub config: config::AppConfig,
+    /// Limiteur partagé (login / register) — 20 tentatives / IP / 5 min.
+    pub rate_limiter: Arc<RateLimiter>,
 }
 
 impl AppState {

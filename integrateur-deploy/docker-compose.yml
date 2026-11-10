@@ -22,7 +22,9 @@ services:
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-integrateur}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD requis}@db:5432/${POSTGRES_DB:-integrateur}
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET requis}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:?ENCRYPTION_KEY requis}
       ENGINE_GRPC_URL: http://engine:50051
+      ENGINE_GRPC_TOKEN: ${ENGINE_GRPC_TOKEN:?ENGINE_GRPC_TOKEN requis}
       DATA_DIR: /data
     volumes:
       - app-data:/data
@@ -38,7 +40,9 @@ services:
     environment:
       ENGINE_HOST: 0.0.0.0
       ENGINE_PORT: "50051"
+      ENGINE_GRPC_TOKEN: ${ENGINE_GRPC_TOKEN:?ENGINE_GRPC_TOKEN requis}
       DATA_DIR: /data
+      ENGINE_ENV_ALLOWLIST: ${ENGINE_ENV_ALLOWLIST:-}
     volumes:
       - app-data:/data
 

@@ -34,6 +34,36 @@
 		);
 	}
 
+	/** Contrôle adapté à chaque paramètre (audit UX : tout était du JSON à la main). */
+	const CHOICES: Record<string, string[]> = {
+		default_log_verbosity: ['debug', 'info', 'warn', 'error'],
+		default_on_error: ['stop', 'continue']
+	};
+	const BOOLEANS = ['checkpoint_enabled'];
+	const NUMBERS = [
+		'max_memory_mb',
+		'max_execution_time_s',
+		'default_retry_count',
+		'default_retry_delay_ms',
+		'default_batch_size',
+		'default_parallel_branches',
+		'data_preview_max_rows'
+	];
+
+	/** Valeur brouillon → valeur nue (sans guillemets JSON) pour les contrôles. */
+	function plain(key: string): string {
+		const raw = drafts[key] ?? '';
+		try {
+			const parsed = JSON.parse(raw);
+			return typeof parsed === 'string' ? parsed : String(parsed);
+		} catch {
+			return raw;
+		}
+	}
+	function setPlain(key: string, value: string | boolean | number) {
+		drafts[key] = JSON.stringify(value);
+	}
+
 	function putUrl(): string {
 		return scope === 'instance' ? '/api/settings/instance' : `/api/workspaces/${wsId}/settings`;
 	}
@@ -146,11 +176,39 @@
 							<p class="font-mono text-xs text-neutral-300">{key}</p>
 						</td>
 						<td class="px-4 py-2">
-							<input
-								type="text"
-								bind:value={drafts[key]}
-								class="w-36 rounded-lg border border-neutral-200 px-2 py-1 font-mono text-xs focus:border-neutral-400 focus:outline-none"
-							/>
+							{#if BOOLEANS.includes(key)}
+								<label class="flex items-center gap-2 text-xs text-neutral-600">
+									<input
+										type="checkbox"
+										checked={plain(key) === 'true'}
+										onchange={(e) => setPlain(key, e.currentTarget.checked)}
+									/>
+									{plain(key) === 'true' ? $t('set.enabled') : $t('set.disabled')}
+								</label>
+							{:else if CHOICES[key]}
+								<select
+									value={plain(key)}
+									onchange={(e) => setPlain(key, e.currentTarget.value)}
+									class="w-36 rounded-lg border border-neutral-200 bg-white px-2 py-1 text-xs"
+								>
+									{#each CHOICES[key] as choice (choice)}
+										<option value={choice}>{choice}</option>
+									{/each}
+								</select>
+							{:else if NUMBERS.includes(key)}
+								<input
+									type="number"
+									value={plain(key)}
+									onchange={(e) => setPlain(key, Number(e.currentTarget.value))}
+									class="w-36 rounded-lg border border-neutral-200 px-2 py-1 text-xs focus:border-neutral-400 focus:outline-none"
+								/>
+							{:else}
+								<input
+									type="text"
+									bind:value={drafts[key]}
+									class="w-36 rounded-lg border border-neutral-200 px-2 py-1 font-mono text-xs focus:border-neutral-400 focus:outline-none"
+								/>
+							{/if}
 						</td>
 						<td class="px-4 py-2">
 							{#if scope === 'instance' || isOverridden(key)}

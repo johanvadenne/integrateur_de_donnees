@@ -1,0 +1,14 @@
+-- Mot de passe oublié : jetons de réinitialisation à usage unique.
+-- Comme les refresh tokens, seul le HASH est stocké — un dump de la table ne
+-- permet pas de réinitialiser un mot de passe.
+
+CREATE TABLE password_resets (
+    id         UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id    UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    token_hash TEXT NOT NULL UNIQUE,
+    expires_at TIMESTAMPTZ NOT NULL,
+    used_at    TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX password_resets_user_idx ON password_resets (user_id);

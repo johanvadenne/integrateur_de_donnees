@@ -33,8 +33,13 @@ précédente : `verify-ux2/drive.js`) :
 - **Compte frais à chaque run** : /login → bouton « Inscription » →
   displayName + email unique + mdp ≥ 10 car. → /onboarding (org + ws,
   bouton « C'est parti ») → /studio.
-- **Créer projet/template** : input `placeholder="Nouveau projet…"` + Entrée ;
-  input `placeholder="Nouveau template…"` + bouton « + Créer » → /studio/t/{id}.
+- **Créer projet/template** (retour 05 : par MODALES) : bouton « ＋ Nouveau
+  projet » → `input[placeholder="Nouveau projet…"]` → bouton « Créer » ; idem
+  « ＋ Nouveau template » → /studio/t/{id}. Un template neuf contient déjà un
+  graphe d'EXEMPLE (2 nœuds) : compter/cibler en conséquence.
+- **Sans passer par l'onboarding** : créer compte + org + workspace (+ connexions)
+  via l'API en Node (`fetch`), puis se connecter dans l'UI — les tokens vivent
+  en mémoire (pas de localStorage), donc l'UI doit faire son propre login.
 - **Canvas** : nœuds custom = `.pnode` (`.label`, `.summary`, `.accent`,
   badge `.run.success|failed|running`) ; canvas = `.editor-canvas`.
 - **Drag & drop** : Playwright `dragTo` ne marche pas (HTML5 DnD) — dispatcher
@@ -60,6 +65,24 @@ précédente : `verify-ux2/drive.js`) :
   aperçu = `table` (colonnes triées alphabétiquement par serde_json).
 - **Drawer /ops/executions** : lignes `tbody tr` cliquables → `aside.fixed`
   (le rail d'espaces est AUSSI un `aside` — toujours qualifier).
+- **Nœud déposé** : son label vient du catalogue (« PostgreSQL »), pas de
+  l'entrée de bibliothèque (« Connexion ») — cibler par index (`.pnode` derniers
+  du DOM), pas par texte.
+- **Tiroir de config** : onglets verticaux à GAUCHE (`.w-32`), contenu à droite ;
+  le tiroir est `div[style*="height"]` (hauteur redimensionnable, poignée
+  `div[role="separator"]`).
+- **Vue JSON** : le bouton « JSON » existe AUSSI dans la bibliothèque
+  (`parser/json`) → `.first()` ; le contenu se lit sur `textarea.resize-none`
+  (les textareas du tiroir passeraient devant avec `.last()`). Basculer
+  visuel↔JSON sérialise le canvas : c'est le moyen simple d'asserter la config
+  d'un nœud et le nombre d'arêtes.
+- **Connecteur tabulaire** : selon que la source a un schéma détecté, la table
+  est un `<select>` OU un `<input>` — cliquer « Saisir manuellement » d'abord
+  rend le test déterministe.
+- **Tracer une connexion** : `.socket` dans le `.pnode` (le plus à gauche =
+  entrée, le plus à droite = sortie) + mouse.move/down/move/up. Les garde-fous
+  (retour 06) refusent une arête après un nœud en écriture / avant un nœud en
+  lecture, avec un toast.
 - Collecter `page.on('console'|'pageerror'|'dialog')` — un dialog inattendu
   = garde dirty déclenchée, c'est un finding.
 

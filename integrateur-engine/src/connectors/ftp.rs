@@ -19,6 +19,17 @@ pub async fn ftp(
     connections: &HashMap<String, Value>,
 ) -> anyhow::Result<Outputs> {
     let p = resolve_connection(config, connections)?;
+    // S13 : FTP en clair — interdit sauf opt-in explicite (préférer SFTP).
+    if !p
+        .get("allow_plaintext")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
+        anyhow::bail!(
+            "connector/ftp : FTP en clair interdit — utilisez SFTP, ou \
+             allow_plaintext=true sur un réseau de confiance"
+        );
+    }
     let host = p
         .get("host")
         .and_then(Value::as_str)

@@ -78,6 +78,7 @@ pub async fn sqlite(
         .map_err(|e| anyhow::anyhow!("connexion SQLite : {e}"))?;
 
     let result = async {
+        side_sql(&params, "pre_sql", &pool, "SQLite").await?;
         match operation(&params) {
             "read" => {
                 let sql = read_sql(&params)?;
@@ -98,7 +99,17 @@ pub async fn sqlite(
                 Ok(single(out))
             }
             "write" => {
-                for stmt in write_statements(&params, &rows, ConflictSyntax::Excluded)? {
+                let statements = write_statements(&params, &rows, ConflictSyntax::Excluded)?;
+                // SQLite ignore TRUNCATE : DELETE FROM vide la table.
+                if !statements.is_empty() {
+                    if let Some(sql) = truncate_sql(&params, false)? {
+                        sqlx::raw_sql(&sql)
+                            .execute(&pool)
+                            .await
+                            .map_err(|e| anyhow::anyhow!("vidage SQLite : {e}"))?;
+                    }
+                }
+                for stmt in statements {
                     let mut q = sqlx::query(&stmt.sql);
                     for value in &stmt.values {
                         q = bind_value!(q, value);
@@ -113,6 +124,12 @@ pub async fn sqlite(
         }
     }
     .await;
+    let result = match result {
+        Ok(out) => side_sql(&params, "post_sql", &pool, "SQLite")
+            .await
+            .map(|()| out),
+        Err(e) => Err(e),
+    };
     pool.close().await;
     result
 }
@@ -138,6 +155,7 @@ pub async fn mysql(
         .map_err(|e| anyhow::anyhow!("connexion MySQL : {e}"))?;
 
     let result = async {
+        side_sql(&params, "pre_sql", &pool, "MySQL").await?;
         match operation(&params) {
             "read" => {
                 let sql = read_sql(&params)?;
@@ -158,7 +176,16 @@ pub async fn mysql(
                 Ok(single(out))
             }
             "write" => {
-                for stmt in write_statements(&params, &rows, ConflictSyntax::Values)? {
+                let statements = write_statements(&params, &rows, ConflictSyntax::Values)?;
+                if !statements.is_empty() {
+                    if let Some(sql) = truncate_sql(&params, true)? {
+                        sqlx::raw_sql(&sql)
+                            .execute(&pool)
+                            .await
+                            .map_err(|e| anyhow::anyhow!("vidage MySQL : {e}"))?;
+                    }
+                }
+                for stmt in statements {
                     let mut q = sqlx::query(&stmt.sql);
                     for value in &stmt.values {
                         q = bind_value!(q, value);
@@ -173,6 +200,12 @@ pub async fn mysql(
         }
     }
     .await;
+    let result = match result {
+        Ok(out) => side_sql(&params, "post_sql", &pool, "MySQL")
+            .await
+            .map(|()| out),
+        Err(e) => Err(e),
+    };
     pool.close().await;
     result
 }
@@ -180,6 +213,54 @@ pub async fn mysql(
 // ---------------------------------------------------------------------------
 // Helpers partagés
 // ---------------------------------------------------------------------------
+
+/// Requête libre exécutée avant (`pre_sql`) ou après (`post_sql`) l'opération
+/// du nœud — retour test 06. Absente ou vide : rien à faire.
+async fn side_sql<DB>(
+    params: &Value,
+    key: &str,
+    pool: &sqlx::Pool<DB>,
+    engine: &str,
+) -> anyhow::Result<()>
+where
+    DB: sqlx::Database,
+    for<'c> &'c sqlx::Pool<DB>: sqlx::Executor<'c, Database = DB>,
+{
+    let Some(sql) = params.get(key).and_then(Value::as_str) else {
+        return Ok(());
+    };
+    let sql = sql.trim();
+    if sql.is_empty() {
+        return Ok(());
+    }
+    sqlx::raw_sql(sql)
+        .execute(pool)
+        .await
+        .map_err(|e| anyhow::anyhow!("{key} {engine} : {e}"))?;
+    Ok(())
+}
+
+/// Requête de vidage de la table de destination (retour test 06), si demandé.
+/// `truncate` = TRUNCATE natif (MySQL) ou DELETE FROM (SQLite).
+fn truncate_sql(params: &Value, native: bool) -> anyhow::Result<Option<String>> {
+    if !params
+        .get("truncate")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
+        return Ok(None);
+    }
+    let table = params
+        .get("table")
+        .and_then(Value::as_str)
+        .ok_or_else(|| anyhow::anyhow!("truncate : config.table requis"))?;
+    let ident = quote_ident(table)?;
+    Ok(Some(if native {
+        format!("TRUNCATE TABLE {ident}")
+    } else {
+        format!("DELETE FROM {ident}")
+    }))
+}
 
 fn operation(params: &Value) -> &str {
     params
@@ -339,6 +420,78 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("integrateur-sql-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         dir.to_string_lossy().into_owned()
+    }
+
+    /// Retour test 06 : requête préalable, vidage avant insertion, requête finale.
+    #[tokio::test]
+    async fn sqlite_pre_post_sql_and_truncate() {
+        let data_dir = temp_data_dir();
+        let empty = HashMap::new();
+        let db = "db/test06.db";
+
+        // pre_sql crée la table : elle tourne AVANT l'opération du nœud
+        sqlite(
+            &json!({ "path": db, "operation": "write", "table": "stock",
+                     "pre_sql": "CREATE TABLE IF NOT EXISTS stock (sku TEXT PRIMARY KEY, qty INTEGER)" }),
+            vec![json!({ "sku": "A", "qty": 1 }), json!({ "sku": "B", "qty": 2 })],
+            &empty,
+            &data_dir,
+        )
+        .await
+        .expect("insert initial");
+
+        // truncate : la table est vidée juste avant l'insertion du nouveau lot
+        sqlite(
+            &json!({ "path": db, "operation": "write", "table": "stock", "truncate": true }),
+            vec![json!({ "sku": "C", "qty": 3 })],
+            &empty,
+            &data_dir,
+        )
+        .await
+        .expect("truncate + insert");
+
+        let out = sqlite(
+            &json!({ "path": db, "operation": "read", "table": "stock" }),
+            Vec::new(),
+            &empty,
+            &data_dir,
+        )
+        .await
+        .expect("read");
+        assert_eq!(out["output"].len(), 1, "seul le dernier lot subsiste");
+        assert_eq!(out["output"][0]["sku"], "C");
+
+        // Un lot VIDE ne vide pas la table (garde-fou contre l'effacement)
+        sqlite(
+            &json!({ "path": db, "operation": "write", "table": "stock", "truncate": true }),
+            Vec::new(),
+            &empty,
+            &data_dir,
+        )
+        .await
+        .expect("lot vide");
+
+        // post_sql : après la lecture — les lignes lues sont bien celles d'avant
+        let out = sqlite(
+            &json!({ "path": db, "operation": "read", "table": "stock",
+                     "post_sql": "DELETE FROM stock" }),
+            Vec::new(),
+            &empty,
+            &data_dir,
+        )
+        .await
+        .expect("read + post_sql");
+        assert_eq!(out["output"].len(), 1, "le lot vide n'a rien effacé");
+
+        let after = sqlite(
+            &json!({ "path": db, "operation": "read", "table": "stock" }),
+            Vec::new(),
+            &empty,
+            &data_dir,
+        )
+        .await
+        .expect("read après post_sql");
+        assert!(after["output"].is_empty(), "post_sql exécutée après la lecture");
     }
 
     #[tokio::test]

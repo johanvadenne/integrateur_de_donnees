@@ -12,6 +12,7 @@
 	import type { LogLine, LogsResponse, TemplateVersion } from '$lib/api/types';
 	import { createPipelineEditor, type PipelineEditor, type TemplateGraph } from '$lib/editor/rete';
 	import { t } from '$lib/i18n';
+	import { statusLabel, triggerLabel } from '$lib/labels';
 
 	interface ExecutionDetail {
 		id: string;
@@ -166,13 +167,13 @@
 				<span class="truncate">{templateName || '…'}</span>
 				{#if execution}
 					<span class="rounded-full px-2 py-0.5 text-xs font-medium {statusColor(execution.status)}">
-						{execution.status}
+						{statusLabel($t, execution.status)}
 					</span>
 				{/if}
 			</h1>
 			{#if execution}
 				<p class="text-xs text-neutral-400">
-					v{execution.version_number ?? '?'} · {execution.trigger_type} · {execution.mode}
+					v{execution.version_number ?? '?'} · {triggerLabel($t, execution.trigger_type)} · {execution.mode}
 					· {new Date(execution.created_at).toLocaleString()}
 					{#if execution.duration_ms != null}· {execution.duration_ms} ms{/if}
 					{#if execution.rows_processed != null}

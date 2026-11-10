@@ -121,6 +121,24 @@ async fn in_app(
 /// T-105 : email via le SMTP configuré au niveau instance
 /// (settings_instance : smtp_host, smtp_port, smtp_user, smtp_password, smtp_from).
 async fn email(state: &AppState, config: &Value, title: &str, message: &str) -> Result<(), String> {
+    let recipients: Vec<String> = config
+        .pointer("/email/to")
+        .and_then(|v| serde_json::from_value(v.clone()).ok())
+        .unwrap_or_default();
+    if recipients.is_empty() {
+        return Err("email : aucun destinataire (config.email.to)".into());
+    }
+    send_mail(state, &recipients, title, message).await
+}
+
+/// Envoi SMTP brut, partagé par les notifications et les emails transactionnels
+/// (réinitialisation de mot de passe). Erreur si le SMTP n'est pas configuré.
+pub async fn send_mail(
+    state: &AppState,
+    recipients: &[String],
+    title: &str,
+    message: &str,
+) -> Result<(), String> {
     use lettre::message::header::ContentType;
     use lettre::transport::smtp::authentication::Credentials;
     use lettre::{AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
@@ -144,14 +162,6 @@ async fn email(state: &AppState, config: &Value, title: &str, message: &str) -> 
         .and_then(|p| p.parse().ok())
         .unwrap_or(587);
     let from = setting("smtp_from").unwrap_or_else(|| "integrateur@localhost".into());
-
-    let recipients: Vec<String> = config
-        .pointer("/email/to")
-        .and_then(|v| serde_json::from_value(v.clone()).ok())
-        .unwrap_or_default();
-    if recipients.is_empty() {
-        return Err("email : aucun destinataire (config.email.to)".into());
-    }
 
     let mut builder =
         AsyncSmtpTransport::<Tokio1Executor>::starttls_relay(&host).map_err(|e| e.to_string())?;
@@ -182,9 +192,7 @@ async fn webhook(config: &Value, payload: &Value) -> Result<(), String> {
         .pointer("/webhook/url")
         .and_then(Value::as_str)
         .ok_or("webhook : config.webhook.url requise")?;
-    if !url.starts_with("http://") && !url.starts_with("https://") {
-        return Err(format!("webhook : URL invalide {url}"));
-    }
+    crate::ssrf::validate_outbound_url(url).map_err(|e| e.to_string())?;
     let body = payload.to_string();
 
     let mut request = reqwest::Client::new()

@@ -9,7 +9,7 @@ import { ConnectionPlugin, Presets as ConnectionPresets } from 'rete-connection-
 // Variante Svelte 5 du plugin (le point d'entrée racine cible Svelte 3/4)
 import { Presets as SveltePresets, SveltePlugin, type SvelteArea2D } from 'rete-svelte-plugin/5';
 
-import { CATEGORIES, nodeDefOrFallback } from './catalog';
+import { CATEGORIES, nodeDefOrFallback, TABULAR_CONNECTORS } from './catalog';
 import CanvasNode from './CanvasNode.svelte';
 import CanvasSocket from './CanvasSocket.svelte';
 
@@ -45,6 +45,33 @@ export interface RunState {
 
 const socket = new ClassicPreset.Socket('data');
 
+/**
+ * Sens d'un nœud connecteur (retour test 06) : une LECTURE est une source (rien
+ * en amont), une ÉCRITURE est un puits (rien en aval). Même règle que le moteur
+ * (`is_write_connector`) : `file_write` écrit toujours, les connecteurs
+ * tabulaires suivent `config.operation` (défaut = read, comme le moteur).
+ * `null` = aucune contrainte (nœud non concerné, ex. HTTP bidirectionnel).
+ */
+export function connectorDirection(node: PipelineNode): 'read' | 'write' | null {
+	if (node.nodeType === 'connector/file_write') return 'write';
+	if (node.nodeType === 'connector/file_read') return 'read';
+	if (!TABULAR_CONNECTORS.has(node.nodeType)) return null;
+	return node.config?.operation === 'write' ? 'write' : 'read';
+}
+
+/** Ports effectifs selon le sens lecture/écriture (masque entrée ou sortie). */
+export function effectivePorts(node: PipelineNode): { inputs: string[]; outputs: string[] } {
+	const def = nodeDefOrFallback(node.nodeType);
+	const direction = connectorDirection(node);
+	if (direction === 'read') {
+		return { inputs: [], outputs: def.outputs.length > 0 ? [...def.outputs] : ['output'] };
+	}
+	if (direction === 'write') {
+		return { inputs: def.inputs.length > 0 ? [...def.inputs] : ['input'], outputs: [] };
+	}
+	return { inputs: [...def.inputs], outputs: [...def.outputs] };
+}
+
 export class PipelineNode extends ClassicPreset.Node {
 	width = 200;
 	height = 100;
@@ -54,6 +81,8 @@ export class PipelineNode extends ClassicPreset.Node {
 	accent: string;
 	runState: RunState | undefined;
 	breakpoint = false;
+	/** Problème de configuration détecté (validation éditeur, audit UX). */
+	issue: 'error' | 'warning' | undefined;
 
 	constructor(type: string, config: Record<string, unknown> = {}, id?: string) {
 		const def = nodeDefOrFallback(type);
@@ -62,13 +91,15 @@ export class PipelineNode extends ClassicPreset.Node {
 		this.nodeType = type;
 		this.config = config;
 		this.accent = CATEGORIES[def.category]?.color ?? '#64748b';
-		for (const name of def.inputs) {
+		// Ports initiaux selon le sens (lecture = sortie seule, écriture = entrée seule).
+		const ports = effectivePorts(this);
+		for (const name of ports.inputs) {
 			this.addInput(name, new ClassicPreset.Input(socket, name));
 		}
-		for (const name of def.outputs) {
+		for (const name of ports.outputs) {
 			this.addOutput(name, new ClassicPreset.Output(socket, name));
 		}
-		this.height = 76 + Math.max(def.inputs.length, def.outputs.length) * 24;
+		this.height = 76 + Math.max(ports.inputs.length, ports.outputs.length, 1) * 24;
 	}
 }
 
@@ -103,6 +134,8 @@ export interface PipelineEditor {
 	clearStatuses(): void;
 	/** Marque/démarque un point d'arrêt (debug pas-à-pas). */
 	setBreakpoint(id: string, on: boolean): void;
+	/** Pastille « configuration incomplète » sur les nœuds concernés. */
+	setIssues(levels: Record<string, 'error' | 'warning'>): void;
 	/** Recadre la vue sur l'ensemble des nœuds. */
 	fitView(): Promise<void>;
 	destroy(): void;
@@ -111,7 +144,9 @@ export interface PipelineEditor {
 export async function createPipelineEditor(
 	container: HTMLElement,
 	onSelect: (nodeId: string | null) => void,
-	onChange: () => void
+	onChange: () => void,
+	/** Connexion refusée par les garde-fous de câblage (retour test 06). */
+	onReject?: (reason: 'read_input' | 'write_output') => void
 ): Promise<PipelineEditor> {
 	const editor = new NodeEditor<Schemes>();
 	const area = new AreaPlugin<Schemes, AreaExtra>(container);
@@ -167,7 +202,12 @@ export async function createPipelineEditor(
 				const el = area.nodeViews.get(node.id)?.element as HTMLElement | undefined;
 				if (!el) return false;
 				const r = el.getBoundingClientRect();
-				return !(r.right < box.left || r.left > box.right || r.bottom < box.top || r.top > box.bottom);
+				return !(
+					r.right < box.left ||
+					r.left > box.right ||
+					r.bottom < box.top ||
+					r.top > box.bottom
+				);
 			})
 			.map((node) => node.id);
 		ids.forEach((id, index) => selection.select(id, index > 0));
@@ -239,6 +279,22 @@ export async function createPipelineEditor(
 		return context;
 	});
 	editor.addPipe((context) => {
+		// Garde-fous de câblage (retour test 06) : on ne branche rien AVANT un
+		// nœud en lecture, ni APRÈS un nœud en écriture. Le chargement d'un
+		// graphe existant n'est pas filtré (les pipelines déjà tracés restent).
+		if (context.type === 'connectioncreate' && !loading) {
+			const link = context.data;
+			const source = editor.getNode(link.source) as PipelineNode | undefined;
+			const target = editor.getNode(link.target) as PipelineNode | undefined;
+			if (source && connectorDirection(source) === 'write') {
+				onReject?.('write_output');
+				return;
+			}
+			if (target && connectorDirection(target) === 'read') {
+				onReject?.('read_input');
+				return;
+			}
+		}
 		if (!loading && (context.type === 'nodecreated' || context.type === 'noderemoved')) {
 			onChange();
 		}
@@ -339,6 +395,36 @@ export async function createPipelineEditor(
 	}
 
 	/**
+	 * Aligne les sockets sur le sens lecture/écriture (retour test 06) et retire
+	 * les connexions devenues invalides. Appelé au refresh (changement d'opération)
+	 * et au changement de type de service.
+	 */
+	async function syncNodePorts(id: string) {
+		const node = editor.getNode(id) as PipelineNode | undefined;
+		if (!node) return;
+		const ports = effectivePorts(node);
+		for (const conn of editor.getConnections()) {
+			const badTarget = conn.target === id && !ports.inputs.includes(conn.targetInput);
+			const badSource = conn.source === id && !ports.outputs.includes(conn.sourceOutput);
+			if (badTarget || badSource) await editor.removeConnection(conn.id);
+		}
+		for (const key of Object.keys(node.inputs)) {
+			if (!ports.inputs.includes(key)) node.removeInput(key);
+		}
+		for (const key of ports.inputs) {
+			if (!node.inputs[key]) node.addInput(key, new ClassicPreset.Input(socket, key));
+		}
+		for (const key of Object.keys(node.outputs)) {
+			if (!ports.outputs.includes(key)) node.removeOutput(key);
+		}
+		for (const key of ports.outputs) {
+			if (!node.outputs[key]) node.addOutput(key, new ClassicPreset.Output(socket, key));
+		}
+		node.height = 76 + Math.max(ports.inputs.length, ports.outputs.length, 1) * 24;
+		void area.update('node', id);
+	}
+
+	/**
 	 * Change le type d'un nœud en place (nœud Connexion : choix du service
 	 * dans l'inspecteur). Conserve id, position et config ; réaligne label,
 	 * couleur et ports — les connexions vers un port disparu sont retirées.
@@ -350,48 +436,45 @@ export async function createPipelineEditor(
 		node.nodeType = type;
 		node.label = def.label;
 		node.accent = CATEGORIES[def.category]?.color ?? '#64748b';
+		await syncNodePorts(id);
+	}
 
-		for (const conn of editor.getConnections()) {
-			const badTarget = conn.target === id && !def.inputs.includes(conn.targetInput);
-			const badSource = conn.source === id && !def.outputs.includes(conn.sourceOutput);
-			if (badTarget || badSource) await editor.removeConnection(conn.id);
-		}
-		for (const key of Object.keys(node.inputs)) {
-			if (!def.inputs.includes(key)) node.removeInput(key);
-		}
-		for (const key of def.inputs) {
-			if (!node.inputs[key]) node.addInput(key, new ClassicPreset.Input(socket, key));
-		}
-		for (const key of Object.keys(node.outputs)) {
-			if (!def.outputs.includes(key)) node.removeOutput(key);
-		}
-		for (const key of def.outputs) {
-			if (!node.outputs[key]) node.addOutput(key, new ClassicPreset.Output(socket, key));
-		}
-		node.height = 76 + Math.max(def.inputs.length, def.outputs.length) * 24;
-		refreshNode(id);
+	/** Redessine le nœud sans toucher aux ports (badges statut / breakpoint / issues). */
+	function updateNodeView(id: string) {
+		void area.update('node', id);
 	}
 
 	function refreshNode(id: string) {
-		void area.update('node', id);
+		// Re-synchronise les ports si l'opération lecture/écriture a changé.
+		void syncNodePorts(id);
 	}
 
 	function setNodeStatus(id: string, status: RunState['status'] | null, info?: Partial<RunState>) {
 		const node = editor.getNode(id) as PipelineNode | undefined;
 		if (!node) return;
 		node.runState = status ? { status, ...info } : undefined;
-		refreshNode(id);
+		updateNodeView(id);
 	}
 
 	function clearStatuses() {
 		for (const node of editor.getNodes()) setNodeStatus(node.id, null);
 	}
 
+	function setIssues(levels: Record<string, 'error' | 'warning'>) {
+		for (const node of editor.getNodes() as PipelineNode[]) {
+			const next = levels[node.id];
+			if (node.issue !== next) {
+				node.issue = next;
+				updateNodeView(node.id);
+			}
+		}
+	}
+
 	function setBreakpoint(id: string, on: boolean) {
 		const node = editor.getNode(id) as PipelineNode | undefined;
 		if (!node) return;
 		node.breakpoint = on;
-		refreshNode(id);
+		updateNodeView(id);
 	}
 
 	return {
@@ -411,6 +494,7 @@ export async function createPipelineEditor(
 		setNodeStatus,
 		clearStatuses,
 		setBreakpoint,
+		setIssues,
 		fitView: () => AreaExtensions.zoomAt(area, editor.getNodes()),
 		destroy: () => area.destroy()
 	};

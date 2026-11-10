@@ -14,8 +14,12 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use super::{decode_rows, encode_rows, resolve_connection, single};
 use crate::nodes::{Batch, Outputs};
 
-/// Handler client : accepte la clé serveur (v1 ; TOFU/known_hosts à venir).
-struct Client;
+/// Handler client : vérifie l'empreinte SHA256 de la clé hôte (S12).
+struct Client {
+    /// Empreinte attendue (`SHA256:…` ou hex/base64), si fournie.
+    expected_fingerprint: Option<String>,
+    allow_insecure: bool,
+}
 
 #[async_trait::async_trait]
 impl client::Handler for Client {
@@ -23,9 +27,18 @@ impl client::Handler for Client {
 
     async fn check_server_key(
         &mut self,
-        _server_public_key: &russh::keys::key::PublicKey,
+        server_public_key: &russh::keys::key::PublicKey,
     ) -> Result<bool, Self::Error> {
-        Ok(true)
+        if self.allow_insecure {
+            return Ok(true);
+        }
+        let Some(expected) = self.expected_fingerprint.as_deref() else {
+            return Ok(false);
+        };
+        let actual = server_public_key.fingerprint();
+        let expected_norm = expected.trim().trim_start_matches("SHA256:");
+        let actual_norm = actual.trim().trim_start_matches("SHA256:");
+        Ok(actual_norm.eq_ignore_ascii_case(expected_norm))
     }
 }
 
@@ -38,11 +51,32 @@ pub(crate) async fn session(p: &Value) -> anyhow::Result<SftpSession> {
     let port = p.get("port").and_then(Value::as_u64).unwrap_or(22) as u16;
     let user = p.get("user").and_then(Value::as_str).unwrap_or("root");
     let password = p.get("password").and_then(Value::as_str).unwrap_or("");
+    let allow_insecure = p
+        .get("allow_insecure_host_key")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let expected_fingerprint = p
+        .get("host_fingerprint")
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    if !allow_insecure && expected_fingerprint.is_none() {
+        anyhow::bail!(
+            "connector/sftp : configurez host_fingerprint (SHA256) ou \
+             allow_insecure_host_key=true"
+        );
+    }
 
     let ssh_config = Arc::new(client::Config::default());
-    let mut session = client::connect(ssh_config, (host, port), Client)
-        .await
-        .map_err(|e| anyhow::anyhow!("connexion SFTP : {e}"))?;
+    let mut session = client::connect(
+        ssh_config,
+        (host, port),
+        Client {
+            expected_fingerprint,
+            allow_insecure,
+        },
+    )
+    .await
+    .map_err(|e| anyhow::anyhow!("connexion SFTP (clé hôte ?) : {e}"))?;
     let authenticated = session
         .authenticate_password(user, password)
         .await

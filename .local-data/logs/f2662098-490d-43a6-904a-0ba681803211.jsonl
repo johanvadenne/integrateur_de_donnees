@@ -1,0 +1,7 @@
+{"node_id":"source","ts":1788090692565,"type":"node_started"}
+{"bytes_out":8,"duration_ms":0,"node_id":"source","rows_out":1,"ts":1788090692565,"type":"node_completed"}
+{"columns":["id"],"node_id":"source","rows":[{"id":1}],"ts":1788090692565,"type":"data_preview"}
+{"checkpoint_id":"f2662098-490d-43a6-904a-0ba681803211-1","node_id":"source","ts":1788090692566,"type":"checkpoint"}
+{"node_id":"filtre","ts":1788090692566,"type":"node_started"}
+{"error":"transform/filter : config.condition requise","node_id":"filtre","pipeline_stopped":true,"ts":1788090692566,"type":"node_failed"}
+{"error":"transform/filter : config.condition requise","failed_node_id":"filtre","ts":1788090692566,"type":"pipeline_failed"}

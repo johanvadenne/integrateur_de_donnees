@@ -3,6 +3,7 @@
 	import { api } from '$lib/api/client';
 	import type { ConnectionInfo } from '$lib/api/types';
 	import { t } from '$lib/i18n';
+	import { triggerLabel } from '$lib/labels';
 	import { currentWorkspace } from '$lib/stores/context';
 	import { toast } from '$lib/stores/toast';
 
@@ -346,7 +347,7 @@
 								: 'translate-x-0.5'}"
 						></span>
 					</button>
-					<span class="font-medium">{trigger.trigger_type}</span>
+					<span class="font-medium">{triggerLabel($t, trigger.trigger_type)}</span>
 					<span
 						class="min-w-0 flex-1 truncate font-mono text-neutral-500"
 						title={describe(trigger)}

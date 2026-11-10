@@ -10,6 +10,7 @@ mod parsers;
 mod plugins;
 mod runtime;
 mod scripts;
+mod ssrf;
 mod template;
 mod transform;
 mod vars;

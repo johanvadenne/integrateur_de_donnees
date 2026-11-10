@@ -59,16 +59,16 @@ fn validate(body: &UpsertNotificationRequest) -> Result<(), AppError> {
                 }
             }
             "webhook" => {
-                let ok = body
+                let url = body
                     .config
                     .pointer("/webhook/url")
                     .and_then(Value::as_str)
-                    .is_some_and(|u| u.starts_with("http://") || u.starts_with("https://"));
-                if !ok {
-                    return Err(AppError::BadRequest(
-                        "webhook : config.webhook.url (http/https) requise".into(),
-                    ));
-                }
+                    .ok_or_else(|| {
+                        AppError::BadRequest(
+                            "webhook : config.webhook.url (http/https) requise".into(),
+                        )
+                    })?;
+                crate::ssrf::validate_outbound_url(url)?;
             }
             other => {
                 return Err(AppError::BadRequest(format!(

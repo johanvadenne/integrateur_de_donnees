@@ -5,6 +5,7 @@
 	import type { ConnectionInfo } from '$lib/api/types';
 	import ConnectionFormModal from '$lib/components/ConnectionFormModal.svelte';
 	import { t } from '$lib/i18n';
+	import { capabilityLabel } from '$lib/labels';
 	import { currentWorkspace } from '$lib/stores/context';
 	import { toast } from '$lib/stores/toast';
 
@@ -28,6 +29,7 @@
 	let oauthAvailable = $state<string[]>([]);
 	let isInstanceAdmin = $state(false);
 	let oauthName = $state('');
+	let oauthOpen = $state(false);
 	let clientId = $state<Record<string, string>>({});
 	let clientSecret = $state<Record<string, string>>({});
 
@@ -164,12 +166,21 @@
 	{:else}
 		<ul class="space-y-2">
 			{#each connections as connection (connection.id)}
-				<li class="flex items-center justify-between rounded-xl border border-neutral-200 bg-white px-4 py-3">
+				<li
+					class="flex items-center justify-between rounded-xl border border-neutral-200 bg-white px-4 py-3"
+				>
 					<div class="min-w-0">
 						<p class="text-sm font-medium">{connection.name}</p>
 						<p class="truncate font-mono text-xs text-neutral-400">
-							{connection.connector_type} · {connection.capabilities}
+							{connection.connector_type} · {capabilityLabel($t, connection.capabilities)}
 							{#if connection.has_credentials}· 🔒 {$t('conn.has_secrets')}{/if}
+							· {connection.used_by_pipelines ?? 0}
+							{$t('conn.pipelines')}
+							{#if connection.last_tested_at}
+								· {$t('conn.last_test')}
+								{new Date(connection.last_tested_at).toLocaleString()}
+								{connection.last_test_ok ? '✓' : '✗'}
+							{/if}
 						</p>
 						{#if testResult[connection.id] === 'pending'}
 							<p class="mt-1 animate-pulse text-xs text-neutral-400">{$t('conn.testing')}</p>
@@ -208,62 +219,74 @@
 
 	<!-- OAuth (lot 3E) : connexion Google/Microsoft… + config fournisseur (admin) -->
 	<section class="space-y-3 rounded-xl border border-neutral-200 bg-white p-4 text-sm">
-		<h2 class="font-medium">{$t('oauth.section')}</h2>
-		<div class="flex flex-wrap items-end gap-2">
-			<label class="block">
-				<span class="mb-1 block text-xs text-neutral-600">{$t('oauth.name')}</span>
-				<input
-					type="text"
-					bind:value={oauthName}
-					placeholder="Google / Microsoft…"
-					class="rounded-lg border border-neutral-300 px-2 py-1.5"
-				/>
-			</label>
-			{#each oauthAvailable as provider (provider)}
-				<button
-					class="rounded-lg border border-neutral-300 px-3 py-1.5 font-medium transition hover:bg-neutral-50"
-					onclick={() => connect(provider)}
-				>
-					🔗 {$t('oauth.connect')}
-					{providerLabel(provider)}
-				</button>
-			{/each}
-		</div>
-
-		{#if isInstanceAdmin}
-			<details class="rounded-lg border border-neutral-100 p-2">
-				<summary class="cursor-pointer text-xs text-neutral-500">{$t('oauth.provider_config')}</summary>
+		<button
+			class="flex w-full items-center gap-2 text-left font-medium"
+			onclick={() => (oauthOpen = !oauthOpen)}
+		>
+			<span class="text-neutral-400">{oauthOpen ? '▾' : '▸'}</span>
+			{$t('oauth.section')}
+		</button>
+		{#if oauthOpen}
+			<div class="flex flex-wrap items-end gap-2">
+				<label class="block">
+					<span class="mb-1 block text-xs text-neutral-600">{$t('oauth.name')}</span>
+					<input
+						type="text"
+						bind:value={oauthName}
+						placeholder="Google / Microsoft…"
+						class="rounded-lg border border-neutral-300 px-2 py-1.5"
+					/>
+				</label>
 				{#each oauthAvailable as provider (provider)}
-					<div class="mt-2 grid grid-cols-1 items-end gap-2 sm:grid-cols-4">
-						<label class="block sm:col-span-2">
-							<span class="mb-1 block text-xs text-neutral-600">{providerLabel(provider)} client_id</span>
-							<input
-								type="text"
-								bind:value={clientId[provider]}
-								class="w-full rounded-lg border border-neutral-300 px-2 py-1.5"
-							/>
-						</label>
-						<label class="block">
-							<span class="mb-1 block text-xs text-neutral-600">
-								client_secret {hasSecret(provider) ? '(défini)' : ''}
-							</span>
-							<input
-								type="password"
-								bind:value={clientSecret[provider]}
-								placeholder="••••••"
-								class="w-full rounded-lg border border-neutral-300 px-2 py-1.5"
-							/>
-						</label>
-						<button
-							class="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-indigo-500"
-							onclick={() => saveProvider(provider)}
-						>
-							{$t('oauth.save')}
-						</button>
-					</div>
+					<button
+						class="rounded-lg border border-neutral-300 px-3 py-1.5 font-medium transition hover:bg-neutral-50"
+						onclick={() => connect(provider)}
+					>
+						🔗 {$t('oauth.connect')}
+						{providerLabel(provider)}
+					</button>
 				{/each}
-				<p class="mt-1 text-xs text-neutral-400">{$t('oauth.redirect_hint')}</p>
-			</details>
+			</div>
+
+			{#if isInstanceAdmin}
+				<details class="rounded-lg border border-neutral-100 p-2">
+					<summary class="cursor-pointer text-xs text-neutral-500"
+						>{$t('oauth.provider_config')}</summary
+					>
+					{#each oauthAvailable as provider (provider)}
+						<div class="mt-2 grid grid-cols-1 items-end gap-2 sm:grid-cols-4">
+							<label class="block sm:col-span-2">
+								<span class="mb-1 block text-xs text-neutral-600"
+									>{providerLabel(provider)} client_id</span
+								>
+								<input
+									type="text"
+									bind:value={clientId[provider]}
+									class="w-full rounded-lg border border-neutral-300 px-2 py-1.5"
+								/>
+							</label>
+							<label class="block">
+								<span class="mb-1 block text-xs text-neutral-600">
+									client_secret {hasSecret(provider) ? '(défini)' : ''}
+								</span>
+								<input
+									type="password"
+									bind:value={clientSecret[provider]}
+									placeholder="••••••"
+									class="w-full rounded-lg border border-neutral-300 px-2 py-1.5"
+								/>
+							</label>
+							<button
+								class="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-indigo-500"
+								onclick={() => saveProvider(provider)}
+							>
+								{$t('oauth.save')}
+							</button>
+						</div>
+					{/each}
+					<p class="mt-1 text-xs text-neutral-400">{$t('oauth.redirect_hint')}</p>
+				</details>
+			{/if}
 		{/if}
 	</section>
 </div>

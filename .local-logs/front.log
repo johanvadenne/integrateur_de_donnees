@@ -1,70 +1,17 @@
-
-> integrateur-frontend@0.0.1 dev
-> vite dev --port 5173 --strictPort
-
+npm warn Unknown env config "devdir". This will error in a future major version of npm. See `npm help npmrc` for supported config options.
+npm notice run integrateur-frontend@0.0.1 dev
+npm notice run vite dev --port 5173 --strictPort
 svelte.config.js is ignored when options are passed via your Vite config
-16:45:20 [vite-plugin-svelte] The following packages have a svelte field in their package.json but no exports condition for svelte.
+18:05:12 [vite-plugin-svelte] The following packages have a svelte field in their package.json but no exports condition for svelte.
 
 rete-svelte-plugin@2.1.1
 
 Please see https://github.com/sveltejs/vite-plugin-svelte/blob/main/docs/faq.md#missing-exports-condition for details.
 
-  [32m[1mVITE[22m v8.1.3[39m  [2mready in [0m[1m1599[22m[2m[0m ms[22m
+  VITE v8.1.3  ready in 2812 ms
 
-  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m5173[22m/[39m
-[2m  [32m➜[39m  [1mNetwork[22m[2m: use [22m[1m--host[22m[2m to expose[22m
-[2m[32m  ➜[39m[22m[2m  press [22m[1mh + enter[22m[2m to show help[22m
-[2m17:11:30[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/lib/components/ConnectorPanel.svelte, /src/app.css[22m
-[2m17:17:20[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/lib/components/ConnectorPanel.svelte, /src/app.css[22m
-[2m17:43:46[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/lib/components/ConnectorPanel.svelte, /src/app.css[22m
-[2m17:50:15[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/app.css, /src/routes/admin/audit/+page.svelte, /src/routes/admin/+layout.svelte, /src/lib/components/SpaceRail.svelte, /src/lib/components/ContextSelects.svelte, /src/lib/components/NotificationBell.svelte, /src/lib/components/CommandPalette.svelte, /src/lib/components/CreateWorkspaceModal.svelte, /src/lib/components/CreateOrgModal.svelte, /src/lib/components/Modal.svelte, /src/routes/studio/+layout.svelte, /src/routes/studio/+page.svelte, /src/lib/components/CopyProjectModal.svelte and 17 more[22m
-[2m17:51:45[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/app.css, /src/routes/admin/audit/+page.svelte, /src/routes/admin/+layout.svelte, /src/lib/components/SpaceRail.svelte, /src/lib/components/ContextSelects.svelte, /src/lib/components/NotificationBell.svelte, /src/lib/components/CommandPalette.svelte, /src/lib/components/CreateWorkspaceModal.svelte, /src/lib/components/CreateOrgModal.svelte, /src/lib/components/Modal.svelte, /src/routes/studio/+layout.svelte, /src/routes/studio/+page.svelte, /src/lib/components/CopyProjectModal.svelte and 17 more[22m
-[2m18:00:47[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/lib/components/NodeProperties.svelte, /src/app.css[22m
-[2m18:04:30[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/routes/studio/t/[id]/+page.svelte, /src/app.css[22m
-[2m18:08:00[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/app.css, /src/routes/admin/audit/+page.svelte, /src/routes/admin/+layout.svelte, /src/lib/components/SpaceRail.svelte, /src/lib/components/ContextSelects.svelte, /src/lib/components/NotificationBell.svelte, /src/lib/components/CommandPalette.svelte, /src/lib/components/CreateWorkspaceModal.svelte, /src/lib/components/CreateOrgModal.svelte, /src/lib/components/Modal.svelte, /src/routes/studio/+layout.svelte, /src/routes/studio/+page.svelte, /src/lib/components/CopyProjectModal.svelte and 17 more[22m
-[2m18:10:31[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/app.css, /src/routes/admin/audit/+page.svelte, /src/routes/admin/+layout.svelte, /src/lib/components/SpaceRail.svelte, /src/lib/components/ContextSelects.svelte, /src/lib/components/NotificationBell.svelte, /src/lib/components/CommandPalette.svelte, /src/lib/components/CreateWorkspaceModal.svelte, /src/lib/components/CreateOrgModal.svelte, /src/lib/components/Modal.svelte, /src/routes/studio/+layout.svelte, /src/routes/studio/+page.svelte, /src/lib/components/CopyProjectModal.svelte and 17 more[22m
-[2m18:14:29[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mpage reload [39m[2m.svelte-kit/generated/client/nodes/0.js[22m
-[2m18:14:29[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mpage reload [39m[2m.svelte-kit/generated/client/nodes/1.js[22m
-[2m18:14:29[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mpage reload [39m[2m.svelte-kit/generated/client/nodes/2.js[22m
-[2m18:14:29[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mpage reload [39m[2m.svelte-kit/generated/client/nodes/3.js[22m
-[2m18:14:29[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mpage reload [39m[2m.svelte-kit/generated/client/nodes/5.js[22m
-[2m18:14:29[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mpage reload [39m[2m.svelte-kit/generated/client/nodes/6.js[22m
-[2m18:14:29[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mpage reload [39m[2m.svelte-kit/generated/client/nodes/8.js[22m
-[2m18:14:29[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mpage reload [39m[2m.svelte-kit/generated/client/nodes/16.js[22m
-[2m18:14:29[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mpage reload [39m[2m.svelte-kit/generated/client/nodes/17.js[22m
-[2m18:14:29[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mpage reload [39m[2m.svelte-kit/generated/client/nodes/18.js[22m
-[2m18:14:29[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mpage reload [39m[2m.svelte-kit/generated/client/nodes/19.js[22m
-[2m18:14:29[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mpage reload [39m[2m.svelte-kit/generated/client/app.js[22m
-[2m18:14:29[22m [36m[1m[vite][22m[39m [34m[2m(ssr)[22m[39m [32mpage reload [39m[2m.svelte-kit/generated/shared/error-template.js[22m
-[2m18:14:29[22m [36m[1m[vite][22m[39m [34m[2m(ssr)[22m[39m [32mpage reload [39m[2m.svelte-kit/generated/server/internal.js[22m
-[2m18:14:29[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mpage reload [39m[2m.svelte-kit/generated/client/nodes/29.js[22m
-[2m18:14:29[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mpage reload [39m[2m.svelte-kit/generated/client/nodes/30.js[22m
-[2m18:14:29[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mpage reload [39m[2m.svelte-kit/generated/client/matchers.js[22m
-[2m18:14:29[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mpage reload [39m[2m.svelte-kit/generated/root.js[22m
-[2m18:14:29[22m [36m[1m[vite][22m[39m [34m[2m(ssr)[22m[39m [32mpage reload [39m[2m.svelte-kit/generated/root.js[22m
-[2m18:14:29[22m [36m[1m[vite][22m[39m [34m[2m(ssr)[22m[39m [32mpage reload [39m[2m.svelte-kit/generated/root.svelte[22m
-[2m18:44:00[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/lib/components/NodeInspector.svelte, /src/app.css[22m
-[2m18:56:16[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/routes/studio/t/[id]/+page.svelte, /src/app.css[22m
-[2m18:59:53[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/routes/studio/t/[id]/+page.svelte, /src/app.css[22m
-[2m19:03:54[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/app.css, /src/routes/admin/audit/+page.svelte, /src/routes/admin/+layout.svelte, /src/lib/components/SpaceRail.svelte, /src/lib/components/ContextSelects.svelte, /src/lib/components/NotificationBell.svelte, /src/lib/components/CommandPalette.svelte, /src/lib/components/CreateWorkspaceModal.svelte, /src/lib/components/CreateOrgModal.svelte, /src/lib/components/Modal.svelte, /src/routes/studio/+layout.svelte, /src/routes/studio/+page.svelte, /src/lib/components/CopyProjectModal.svelte and 17 more[22m
-[2m19:05:13[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/app.css, /src/routes/admin/audit/+page.svelte, /src/routes/admin/+layout.svelte, /src/lib/components/SpaceRail.svelte, /src/lib/components/ContextSelects.svelte, /src/lib/components/NotificationBell.svelte, /src/lib/components/CommandPalette.svelte, /src/lib/components/CreateWorkspaceModal.svelte, /src/lib/components/CreateOrgModal.svelte, /src/lib/components/Modal.svelte, /src/routes/studio/+layout.svelte, /src/routes/studio/+page.svelte, /src/lib/components/CopyProjectModal.svelte and 17 more[22m
-[2m19:08:15[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mpage reload [39m[2m.svelte-kit/generated/client/nodes/0.js[22m
-[2m19:08:15[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mpage reload [39m[2m.svelte-kit/generated/client/nodes/1.js[22m
-[2m19:08:15[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mpage reload [39m[2m.svelte-kit/generated/client/nodes/2.js[22m
-[2m19:08:15[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mpage reload [39m[2m.svelte-kit/generated/client/nodes/3.js[22m
-[2m19:08:15[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mpage reload [39m[2m.svelte-kit/generated/client/nodes/5.js[22m
-[2m19:08:15[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mpage reload [39m[2m.svelte-kit/generated/client/nodes/6.js[22m
-[2m19:08:15[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mpage reload [39m[2m.svelte-kit/generated/client/nodes/8.js[22m
-[2m19:08:15[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mpage reload [39m[2m.svelte-kit/generated/client/nodes/16.js[22m
-[2m19:08:15[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mpage reload [39m[2m.svelte-kit/generated/client/nodes/17.js[22m
-[2m19:08:15[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mpage reload [39m[2m.svelte-kit/generated/client/nodes/18.js[22m
-[2m19:08:15[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mpage reload [39m[2m.svelte-kit/generated/client/nodes/19.js[22m
-[2m19:08:15[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mpage reload [39m[2m.svelte-kit/generated/client/nodes/29.js[22m
-[2m19:08:15[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mpage reload [39m[2m.svelte-kit/generated/client/nodes/30.js[22m
-[2m19:08:15[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mpage reload [39m[2m.svelte-kit/generated/client/app.js[22m
-[2m19:08:15[22m [36m[1m[vite][22m[39m [34m[2m(ssr)[22m[39m [32mpage reload [39m[2m.svelte-kit/generated/shared/error-template.js[22m
-[2m19:08:15[22m [36m[1m[vite][22m[39m [34m[2m(ssr)[22m[39m [32mpage reload [39m[2m.svelte-kit/generated/server/internal.js[22m
-[2m19:08:15[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mpage reload [39m[2m.svelte-kit/generated/client/matchers.js[22m
-[2m19:08:15[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mpage reload [39m[2m.svelte-kit/generated/root.js[22m
-[2m19:08:15[22m [36m[1m[vite][22m[39m [34m[2m(ssr)[22m[39m [32mpage reload [39m[2m.svelte-kit/generated/root.js[22m
-[2m19:08:15[22m [36m[1m[vite][22m[39m [34m[2m(ssr)[22m[39m [32mpage reload [39m[2m.svelte-kit/generated/root.svelte[22m
+  ➜  Local:   http://localhost:5173/
+  ➜  Network: use --host to expose
+  ➜  press h + enter to show help
+
+[1;31m[404] GET /favicon.ico[0m

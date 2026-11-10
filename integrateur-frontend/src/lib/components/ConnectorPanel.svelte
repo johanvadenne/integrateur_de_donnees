@@ -70,6 +70,11 @@
 	const serviceType = $derived(node.nodeType.replace('connector/', ''));
 	const profile = $derived(PROFILES[serviceType] ?? PROFILES.postgresql);
 
+	// Retour test 06 : requêtes avant/après et vidage de table — moteurs SQL
+	// dont le connecteur les implémente.
+	const SIDE_SQL_SERVICES = ['postgresql', 'mysql', 'sqlite'];
+	const supportsSideSql = $derived(SIDE_SQL_SERVICES.includes(serviceType));
+
 	let connections = $state<ConnectionInfo[]>([]);
 	let schema = $state<Schema | null>(null);
 	let introspectState = $state<'idle' | 'loading' | 'unavailable'>('idle');
@@ -358,338 +363,384 @@
 	{/if}
 
 	{#if connId}
-			{#if showIo}
-		{#if introspectState === 'loading'}
-			<p class="animate-pulse text-neutral-400">{$t('cx.detecting')}</p>
-		{:else if introspectState === 'unavailable'}
-			<p class="rounded-lg bg-amber-50 px-2 py-1.5 text-amber-800" title={introspectMsg}>
-				{$t('cx.no_schema')} — {$t('cx.manual_fallback')}
-			</p>
-		{/if}
-
-		<!-- Lecture / écriture selon la capacité de la connexion -->
-		<div>
-			<span class="mb-1 block text-neutral-600">{$t('cx.mode')}</span>
-			<div class="flex overflow-hidden rounded-lg border border-neutral-200">
-				{#if capability !== 'write'}
-					<button
-						class="flex-1 px-2 py-1.5 transition {operation === 'read'
-							? 'bg-indigo-600 text-white'
-							: 'hover:bg-neutral-50'}"
-						onclick={() => set('operation', 'read')}
-					>
-						{$t('cx.read')}
-					</button>
-				{/if}
-				{#if capability !== 'read'}
-					<button
-						class="flex-1 px-2 py-1.5 transition {operation === 'write'
-							? 'bg-indigo-600 text-white'
-							: 'hover:bg-neutral-50'}"
-						onclick={() => set('operation', 'write')}
-					>
-						{$t('cx.write')}
-					</button>
-				{/if}
-			</div>
-		</div>
-
-		{#if operation === 'read'}
-			{#if profile.sources.length > 1}
-				<div>
-					<span class="mb-1 block text-neutral-600">{$t('cx.read_source')}</span>
-					<div class="flex gap-1">
-						{#each profile.sources as value (value)}
-							<button
-								class="flex-1 rounded-lg border px-2 py-1 transition {readSource === value
-									? 'border-indigo-400 bg-indigo-50 text-indigo-700'
-									: 'border-neutral-200 hover:bg-neutral-50'}"
-								onclick={() => pickSource(value)}
-							>
-								{sourceLabels[value]}
-							</button>
-						{/each}
-					</div>
-				</div>
+		{#if showIo}
+			{#if introspectState === 'loading'}
+				<p class="animate-pulse text-neutral-400">{$t('cx.detecting')}</p>
+			{:else if introspectState === 'unavailable'}
+				<p class="rounded-lg bg-amber-50 px-2 py-1.5 text-amber-800" title={introspectMsg}>
+					{$t('cx.no_schema')} — {$t('cx.manual_fallback')}
+				</p>
 			{/if}
 
-			{#if readSource === 'query' && profile.queryKey}
-				<label class="block">
-					<span class="mb-1 block text-neutral-600">{$t('cx.query')}</span>
-					<textarea
-						rows="3"
-						spellcheck="false"
-						value={String(cfg[profile.queryKey] ?? '')}
-						onchange={(e) => set(profile.queryKey ?? 'query', e.currentTarget.value)}
-						class="w-full rounded-lg border border-neutral-200 px-2 py-1.5 font-mono focus:border-neutral-400 focus:outline-none"
-					></textarea>
-				</label>
-			{:else}
-				<!-- Table ou vue : menu si schéma détecté, sinon saisie manuelle -->
-				<label class="block">
-					<span class="mb-1 block text-neutral-600">
-						{readSource === 'view' ? $t('cx.src_view') : $t('cx.src_table')}
-					</span>
-					{#if schema && !manualMode}
-						{@const options = readSource === 'view' ? schema.views : schema.tables}
-						<select
-							value={tableValue}
-							onchange={(e) => {
-								const raw = e.currentTarget.value;
-								set(profile.tableKey, profile.byId && raw ? Number(raw) : raw);
-							}}
-							class="w-full rounded-lg border border-neutral-200 px-2 py-1.5 focus:border-neutral-400 focus:outline-none"
-						>
-							<option value="">{$t('cx.pick')}</option>
-							{#each options as tbl (tableOption(tbl))}
-								<option value={tableOption(tbl)}>{tbl.name} ({tbl.columns.length})</option>
-							{/each}
-						</select>
-					{:else}
-						<input
-							type="text"
-							value={tableValue}
-							onchange={(e) => set(profile.tableKey, e.currentTarget.value)}
-							class="w-full rounded-lg border border-neutral-200 px-2 py-1.5 font-mono focus:border-neutral-400 focus:outline-none"
-						/>
-					{/if}
-				</label>
-
-				<!-- Colonnes à lire : choix depuis le schéma FIGÉ (immuable) -->
-				{#if currentColumns.length > 0}
-					<div class="space-y-1.5 rounded-lg border border-neutral-100 bg-neutral-50 p-2">
-						<div class="flex items-center justify-between">
-							<p class="text-xs font-medium tracking-wide text-neutral-400 uppercase">
-								{$t('cx.read_columns')} ({(selectedColumns ?? currentColumns.map((c) => c.name))
-									.length}/{currentColumns.length})
-							</p>
-							<button
-								class="text-xs text-neutral-400 underline hover:text-neutral-600"
-								title={$t('cx.refresh_schema_hint')}
-								onclick={refreshSchema}
-							>
-								↻ {$t('cx.refresh_schema')}
-							</button>
-						</div>
-						<div class="flex flex-wrap gap-1">
-							{#each currentColumns as col (col.name)}
-								<label
-									class="flex items-center gap-1 rounded bg-white px-1.5 py-0.5 text-xs {isColumnRead(
-										col.name
-									)
-										? 'text-neutral-700'
-										: 'text-neutral-300'}"
-									title={col.type}
-								>
-									<input
-										type="checkbox"
-										checked={isColumnRead(col.name)}
-										onchange={(e) => toggleColumn(col.name, e.currentTarget.checked)}
-									/>
-									{col.name}
-									<span class="text-neutral-400">{col.type}</span>
-								</label>
-							{/each}
-						</div>
-						{#if addedColumns.length > 0}
-							<p class="rounded bg-amber-50 px-2 py-1 text-xs text-amber-800">
-								{addedColumns.length}
-								{$t('cx.schema_stale')}
-							</p>
-						{/if}
-					</div>
-				{/if}
-			{/if}
-
-			<label class="flex items-center gap-1.5 text-neutral-400">
-				<input
-					type="number"
-					min="1"
-					value={cfg.limit ? String(cfg.limit) : ''}
-					placeholder="1000"
-					onchange={(e) =>
-						set('limit', e.currentTarget.value ? Number(e.currentTarget.value) : undefined)}
-					class="w-24 rounded-lg border border-neutral-200 px-2 py-1"
-				/>
-				{$t('cx.limit')}
-			</label>
-		{:else}
-			<!-- Écriture (L2) : table, procédure stockée ou requête libre -->
-			{#if writeTargets.length > 1}
-				<div>
-					<span class="mb-1 block text-neutral-600">{$t('cx.write_target')}</span>
-					<div class="flex gap-1">
-						{#each writeTargets as value (value)}
-							<button
-								class="flex-1 rounded-lg border px-2 py-1 transition {writeTarget === value
-									? 'border-indigo-400 bg-indigo-50 text-indigo-700'
-									: 'border-neutral-200 hover:bg-neutral-50'}"
-								onclick={() => pickWriteTarget(value)}
-							>
-								{targetLabels[value]}
-							</button>
-						{/each}
-					</div>
-				</div>
-			{/if}
-
-			{#if writeTarget === 'table'}
-				<label class="block">
-					<span class="mb-1 block text-neutral-600">{$t('cx.src_table')}</span>
-					{#if schema && !manualMode}
-						<select
-							value={tableValue}
-							onchange={(e) => {
-								const raw = e.currentTarget.value;
-								set(profile.tableKey, profile.byId && raw ? Number(raw) : raw);
-							}}
-							class="w-full rounded-lg border border-neutral-200 px-2 py-1.5 focus:border-neutral-400 focus:outline-none"
-						>
-							<option value="">{$t('cx.pick')}</option>
-							{#each schema.tables as tbl (tableOption(tbl))}
-								<option value={tableOption(tbl)}>{tbl.name}</option>
-							{/each}
-						</select>
-					{:else}
-						<input
-							type="text"
-							value={tableValue}
-							onchange={(e) => set(profile.tableKey, e.currentTarget.value)}
-							class="w-full rounded-lg border border-neutral-200 px-2 py-1.5 font-mono focus:border-neutral-400 focus:outline-none"
-						/>
-					{/if}
-				</label>
-
-				<div class="grid grid-cols-2 gap-2">
-					<label class="block">
-						<span class="mb-1 block text-neutral-600">{$t('cx.write_mode')}</span>
-						<select
-							value={String(cfg.mode ?? 'insert')}
-							onchange={(e) => set('mode', e.currentTarget.value)}
-							class="w-full rounded-lg border border-neutral-200 px-2 py-1.5"
-						>
-							<option value="insert">insert</option>
-							<option value="upsert">upsert</option>
-						</select>
-					</label>
-					{#if String(cfg.mode ?? 'insert') === 'upsert'}
-						<label class="block">
-							<span class="mb-1 block text-neutral-600">{$t('cx.conflict_key')}</span>
-							{#if currentColumns.length > 0}
-								<select
-									value={String(cfg.conflict_key ?? '')}
-									onchange={(e) => set('conflict_key', e.currentTarget.value)}
-									class="w-full rounded-lg border border-neutral-200 px-2 py-1.5"
-								>
-									<option value="">{$t('cx.pick')}</option>
-									{#each currentColumns as col (col.name)}
-										<option value={col.name}>{col.name}</option>
-									{/each}
-								</select>
-							{:else}
-								<input
-									type="text"
-									value={String(cfg.conflict_key ?? '')}
-									onchange={(e) => set('conflict_key', e.currentTarget.value)}
-									class="w-full rounded-lg border border-neutral-200 px-2 py-1.5 font-mono"
-								/>
-							{/if}
-						</label>
-					{/if}
-				</div>
-
-			{:else if writeTarget === 'procedure'}
-				<label class="block">
-					<span class="mb-1 block text-neutral-600">{$t('cx.tgt_procedure')}</span>
-					{#if procedures.length > 0 && !manualMode}
-						<select
-							value={String(cfg.procedure ?? '')}
-							onchange={(e) => set('procedure', e.currentTarget.value)}
-							class="w-full rounded-lg border border-neutral-200 px-2 py-1.5 focus:border-neutral-400 focus:outline-none"
-						>
-							<option value="">{$t('cx.pick')}</option>
-							{#each procedures as name (name)}
-								<option value={name}>{name}</option>
-							{/each}
-						</select>
-					{:else}
-						<input
-							type="text"
-							value={String(cfg.procedure ?? '')}
-							onchange={(e) => set('procedure', e.currentTarget.value)}
-							class="w-full rounded-lg border border-neutral-200 px-2 py-1.5 font-mono focus:border-neutral-400 focus:outline-none"
-						/>
-					{/if}
-				</label>
-				<p class="text-neutral-400">{$t('cx.proc_per_row')}</p>
-				<div class="space-y-1">
-					<div class="flex items-center justify-between">
-						<span class="text-neutral-600">{$t('cx.proc_args')}</span>
+			<!-- Lecture / écriture selon la capacité de la connexion -->
+			<div>
+				<span class="mb-1 block text-neutral-600">{$t('cx.mode')}</span>
+				<div class="flex overflow-hidden rounded-lg border border-neutral-200">
+					{#if capability !== 'write'}
 						<button
-							class="rounded-lg border border-neutral-200 px-2 py-0.5 transition hover:bg-neutral-50"
-							onclick={addProcArg}
+							class="flex-1 px-2 py-1.5 transition {operation === 'read'
+								? 'bg-indigo-600 text-white'
+								: 'hover:bg-neutral-50'}"
+							onclick={() => set('operation', 'read')}
 						>
-							＋
+							{$t('cx.read')}
 						</button>
+					{/if}
+					{#if capability !== 'read'}
+						<button
+							class="flex-1 px-2 py-1.5 transition {operation === 'write'
+								? 'bg-indigo-600 text-white'
+								: 'hover:bg-neutral-50'}"
+							onclick={() => set('operation', 'write')}
+						>
+							{$t('cx.write')}
+						</button>
+					{/if}
+				</div>
+			</div>
+
+			{#if operation === 'read'}
+				{#if profile.sources.length > 1}
+					<div>
+						<span class="mb-1 block text-neutral-600">{$t('cx.read_source')}</span>
+						<div class="flex gap-1">
+							{#each profile.sources as value (value)}
+								<button
+									class="flex-1 rounded-lg border px-2 py-1 transition {readSource === value
+										? 'border-indigo-400 bg-indigo-50 text-indigo-700'
+										: 'border-neutral-200 hover:bg-neutral-50'}"
+									onclick={() => pickSource(value)}
+								>
+									{sourceLabels[value]}
+								</button>
+							{/each}
+						</div>
 					</div>
-					{#each procArgs as arg, index (index)}
-						<div class="flex items-center gap-1">
-							<span class="w-6 shrink-0 text-neutral-400">${index + 1}</span>
+				{/if}
+
+				{#if readSource === 'query' && profile.queryKey}
+					<label class="block">
+						<span class="mb-1 block text-neutral-600">{$t('cx.query')}</span>
+						<textarea
+							rows="3"
+							spellcheck="false"
+							value={String(cfg[profile.queryKey] ?? '')}
+							onchange={(e) => set(profile.queryKey ?? 'query', e.currentTarget.value)}
+							class="w-full rounded-lg border border-neutral-200 px-2 py-1.5 font-mono focus:border-neutral-400 focus:outline-none"
+						></textarea>
+					</label>
+				{:else}
+					<!-- Table ou vue : menu si schéma détecté, sinon saisie manuelle -->
+					<label class="block">
+						<span class="mb-1 block text-neutral-600">
+							{readSource === 'view' ? $t('cx.src_view') : $t('cx.src_table')}
+						</span>
+						{#if schema && !manualMode}
+							{@const options = readSource === 'view' ? schema.views : schema.tables}
 							<select
-								value={arg.from}
-								onchange={(e) => setProcArg(index, e.currentTarget.value, arg.value)}
-								class="w-24 shrink-0 rounded-lg border border-neutral-200 px-1 py-1"
+								value={tableValue}
+								onchange={(e) => {
+									const raw = e.currentTarget.value;
+									set(profile.tableKey, profile.byId && raw ? Number(raw) : raw);
+								}}
+								class="w-full rounded-lg border border-neutral-200 px-2 py-1.5 focus:border-neutral-400 focus:outline-none"
 							>
-								<option value="field">{$t('cx.map_field')}</option>
-								<option value="const">{$t('cx.map_const')}</option>
+								<option value="">{$t('cx.pick')}</option>
+								{#each options as tbl (tableOption(tbl))}
+									<option value={tableOption(tbl)}>{tbl.name} ({tbl.columns.length})</option>
+								{/each}
 							</select>
+						{:else}
 							<input
 								type="text"
-								value={String(arg.value ?? '')}
-								onchange={(e) =>
-									setProcArg(
-										index,
-										arg.from,
-										arg.from === 'const' ? coerce(e.currentTarget.value) : e.currentTarget.value
-									)}
-								class="min-w-0 flex-1 rounded-lg border border-neutral-200 px-2 py-1 font-mono"
-								placeholder={arg.from === 'field' ? $t('cx.map_field_ph') : $t('cx.map_const_ph')}
+								value={tableValue}
+								onchange={(e) => set(profile.tableKey, e.currentTarget.value)}
+								class="w-full rounded-lg border border-neutral-200 px-2 py-1.5 font-mono focus:border-neutral-400 focus:outline-none"
 							/>
-							<button
-								class="shrink-0 text-neutral-300 hover:text-red-500"
-								onclick={() => removeProcArg(index)}
+						{/if}
+					</label>
+
+					<!-- Colonnes à lire : choix depuis le schéma FIGÉ (immuable) -->
+					{#if currentColumns.length > 0}
+						<div class="space-y-1.5 rounded-lg border border-neutral-100 bg-neutral-50 p-2">
+							<div class="flex items-center justify-between">
+								<p class="text-xs font-medium tracking-wide text-neutral-400 uppercase">
+									{$t('cx.read_columns')} ({(selectedColumns ?? currentColumns.map((c) => c.name))
+										.length}/{currentColumns.length})
+								</p>
+								<button
+									class="text-xs text-neutral-400 underline hover:text-neutral-600"
+									title={$t('cx.refresh_schema_hint')}
+									onclick={refreshSchema}
+								>
+									↻ {$t('cx.refresh_schema')}
+								</button>
+							</div>
+							<div class="flex flex-wrap gap-1">
+								{#each currentColumns as col (col.name)}
+									<label
+										class="flex items-center gap-1 rounded bg-white px-1.5 py-0.5 text-xs {isColumnRead(
+											col.name
+										)
+											? 'text-neutral-700'
+											: 'text-neutral-300'}"
+										title={col.type}
+									>
+										<input
+											type="checkbox"
+											checked={isColumnRead(col.name)}
+											onchange={(e) => toggleColumn(col.name, e.currentTarget.checked)}
+										/>
+										{col.name}
+										<span class="text-neutral-400">{col.type}</span>
+									</label>
+								{/each}
+							</div>
+							{#if addedColumns.length > 0}
+								<p class="rounded bg-amber-50 px-2 py-1 text-xs text-amber-800">
+									{addedColumns.length}
+									{$t('cx.schema_stale')}
+								</p>
+							{/if}
+						</div>
+					{/if}
+				{/if}
+
+				<label class="flex items-center gap-1.5 text-neutral-400">
+					<input
+						type="number"
+						min="1"
+						value={cfg.limit ? String(cfg.limit) : ''}
+						placeholder="1000"
+						onchange={(e) =>
+							set('limit', e.currentTarget.value ? Number(e.currentTarget.value) : undefined)}
+						class="w-24 rounded-lg border border-neutral-200 px-2 py-1"
+					/>
+					{$t('cx.limit')}
+				</label>
+			{:else}
+				<!-- Écriture (L2) : table, procédure stockée ou requête libre -->
+				{#if writeTargets.length > 1}
+					<div>
+						<span class="mb-1 block text-neutral-600">{$t('cx.write_target')}</span>
+						<div class="flex gap-1">
+							{#each writeTargets as value (value)}
+								<button
+									class="flex-1 rounded-lg border px-2 py-1 transition {writeTarget === value
+										? 'border-indigo-400 bg-indigo-50 text-indigo-700'
+										: 'border-neutral-200 hover:bg-neutral-50'}"
+									onclick={() => pickWriteTarget(value)}
+								>
+									{targetLabels[value]}
+								</button>
+							{/each}
+						</div>
+					</div>
+				{/if}
+
+				{#if writeTarget === 'table'}
+					<label class="block">
+						<span class="mb-1 block text-neutral-600">{$t('cx.src_table')}</span>
+						{#if schema && !manualMode}
+							<select
+								value={tableValue}
+								onchange={(e) => {
+									const raw = e.currentTarget.value;
+									set(profile.tableKey, profile.byId && raw ? Number(raw) : raw);
+								}}
+								class="w-full rounded-lg border border-neutral-200 px-2 py-1.5 focus:border-neutral-400 focus:outline-none"
 							>
-								✕
+								<option value="">{$t('cx.pick')}</option>
+								{#each schema.tables as tbl (tableOption(tbl))}
+									<option value={tableOption(tbl)}>{tbl.name}</option>
+								{/each}
+							</select>
+						{:else}
+							<input
+								type="text"
+								value={tableValue}
+								onchange={(e) => set(profile.tableKey, e.currentTarget.value)}
+								class="w-full rounded-lg border border-neutral-200 px-2 py-1.5 font-mono focus:border-neutral-400 focus:outline-none"
+							/>
+						{/if}
+					</label>
+
+					<div class="grid grid-cols-2 gap-2">
+						<label class="block">
+							<span class="mb-1 block text-neutral-600">{$t('cx.write_mode')}</span>
+							<select
+								value={String(cfg.mode ?? 'insert')}
+								onchange={(e) => set('mode', e.currentTarget.value)}
+								class="w-full rounded-lg border border-neutral-200 px-2 py-1.5"
+							>
+								<option value="insert">insert</option>
+								<option value="upsert">upsert</option>
+							</select>
+						</label>
+						{#if String(cfg.mode ?? 'insert') === 'upsert'}
+							<label class="block">
+								<span class="mb-1 block text-neutral-600">{$t('cx.conflict_key')}</span>
+								{#if currentColumns.length > 0}
+									<select
+										value={String(cfg.conflict_key ?? '')}
+										onchange={(e) => set('conflict_key', e.currentTarget.value)}
+										class="w-full rounded-lg border border-neutral-200 px-2 py-1.5"
+									>
+										<option value="">{$t('cx.pick')}</option>
+										{#each currentColumns as col (col.name)}
+											<option value={col.name}>{col.name}</option>
+										{/each}
+									</select>
+								{:else}
+									<input
+										type="text"
+										value={String(cfg.conflict_key ?? '')}
+										onchange={(e) => set('conflict_key', e.currentTarget.value)}
+										class="w-full rounded-lg border border-neutral-200 px-2 py-1.5 font-mono"
+									/>
+								{/if}
+							</label>
+						{/if}
+					</div>
+
+					<!-- Vidage de la table avant insertion (retour test 06) -->
+					{#if supportsSideSql}
+						<label class="flex items-center gap-2 text-neutral-700">
+							<input
+								type="checkbox"
+								checked={cfg.truncate === true}
+								onchange={(e) => set('truncate', e.currentTarget.checked ? true : undefined)}
+							/>
+							{$t('cx.truncate')}
+						</label>
+						{#if cfg.truncate === true}
+							<p class="rounded-lg bg-amber-50 px-2 py-1.5 text-amber-800">
+								{$t('cx.truncate_hint')}
+							</p>
+						{/if}
+					{/if}
+				{:else if writeTarget === 'procedure'}
+					<label class="block">
+						<span class="mb-1 block text-neutral-600">{$t('cx.tgt_procedure')}</span>
+						{#if procedures.length > 0 && !manualMode}
+							<select
+								value={String(cfg.procedure ?? '')}
+								onchange={(e) => set('procedure', e.currentTarget.value)}
+								class="w-full rounded-lg border border-neutral-200 px-2 py-1.5 focus:border-neutral-400 focus:outline-none"
+							>
+								<option value="">{$t('cx.pick')}</option>
+								{#each procedures as name (name)}
+									<option value={name}>{name}</option>
+								{/each}
+							</select>
+						{:else}
+							<input
+								type="text"
+								value={String(cfg.procedure ?? '')}
+								onchange={(e) => set('procedure', e.currentTarget.value)}
+								class="w-full rounded-lg border border-neutral-200 px-2 py-1.5 font-mono focus:border-neutral-400 focus:outline-none"
+							/>
+						{/if}
+					</label>
+					<p class="text-neutral-400">{$t('cx.proc_per_row')}</p>
+					<div class="space-y-1">
+						<div class="flex items-center justify-between">
+							<span class="text-neutral-600">{$t('cx.proc_args')}</span>
+							<button
+								class="rounded-lg border border-neutral-200 px-2 py-0.5 transition hover:bg-neutral-50"
+								onclick={addProcArg}
+							>
+								＋
 							</button>
 						</div>
-					{/each}
-				</div>
-			{:else}
-				<label class="block">
-					<span class="mb-1 block text-neutral-600">{$t('cx.query')}</span>
-					<textarea
-						rows="3"
-						spellcheck="false"
-						value={String(cfg.statement ?? '')}
-						onchange={(e) => set('statement', e.currentTarget.value)}
-						class="w-full rounded-lg border border-neutral-200 px-2 py-1.5 font-mono focus:border-neutral-400 focus:outline-none"
-					></textarea>
-				</label>
-				<p class="text-neutral-400">{$t('cx.write_query_hint')}</p>
+						{#each procArgs as arg, index (index)}
+							<div class="flex items-center gap-1">
+								<span class="w-6 shrink-0 text-neutral-400">${index + 1}</span>
+								<select
+									value={arg.from}
+									onchange={(e) => setProcArg(index, e.currentTarget.value, arg.value)}
+									class="w-24 shrink-0 rounded-lg border border-neutral-200 px-1 py-1"
+								>
+									<option value="field">{$t('cx.map_field')}</option>
+									<option value="const">{$t('cx.map_const')}</option>
+								</select>
+								<input
+									type="text"
+									value={String(arg.value ?? '')}
+									onchange={(e) =>
+										setProcArg(
+											index,
+											arg.from,
+											arg.from === 'const' ? coerce(e.currentTarget.value) : e.currentTarget.value
+										)}
+									class="min-w-0 flex-1 rounded-lg border border-neutral-200 px-2 py-1 font-mono"
+									placeholder={arg.from === 'field' ? $t('cx.map_field_ph') : $t('cx.map_const_ph')}
+								/>
+								<button
+									class="shrink-0 text-neutral-300 hover:text-red-500"
+									onclick={() => removeProcArg(index)}
+								>
+									✕
+								</button>
+							</div>
+						{/each}
+					</div>
+				{:else}
+					<label class="block">
+						<span class="mb-1 block text-neutral-600">{$t('cx.query')}</span>
+						<textarea
+							rows="3"
+							spellcheck="false"
+							value={String(cfg.statement ?? '')}
+							onchange={(e) => set('statement', e.currentTarget.value)}
+							class="w-full rounded-lg border border-neutral-200 px-2 py-1.5 font-mono focus:border-neutral-400 focus:outline-none"
+						></textarea>
+					</label>
+					<p class="text-neutral-400">{$t('cx.write_query_hint')}</p>
+				{/if}
 			{/if}
-		{/if}
 
-		{#if schema}
-			<button
-				class="text-xs text-neutral-400 underline hover:text-neutral-600"
-				onclick={() => set('__manual', manualMode ? undefined : true)}
-			>
-				{manualMode ? $t('cx.use_detection') : $t('cx.use_manual')}
-			</button>
-		{/if}
+			<!-- Requêtes exécutées avant / après l'opération du nœud (retour test 06) -->
+			{#if supportsSideSql}
+				<div class="space-y-1.5 rounded-lg border border-neutral-100 bg-neutral-50 p-2">
+					<p class="text-xs font-medium tracking-wide text-neutral-400 uppercase">
+						{$t('cx.side_sql')}
+					</p>
+					<label class="block">
+						<span class="mb-1 block text-neutral-600">{$t('cx.pre_sql')}</span>
+						<textarea
+							rows="2"
+							spellcheck="false"
+							value={String(cfg.pre_sql ?? '')}
+							onchange={(e) => set('pre_sql', e.currentTarget.value)}
+							class="w-full rounded-lg border border-neutral-200 bg-white px-2 py-1.5 font-mono focus:border-neutral-400 focus:outline-none"
+						></textarea>
+					</label>
+					<label class="block">
+						<span class="mb-1 block text-neutral-600">{$t('cx.post_sql')}</span>
+						<textarea
+							rows="2"
+							spellcheck="false"
+							value={String(cfg.post_sql ?? '')}
+							onchange={(e) => set('post_sql', e.currentTarget.value)}
+							class="w-full rounded-lg border border-neutral-200 bg-white px-2 py-1.5 font-mono focus:border-neutral-400 focus:outline-none"
+						></textarea>
+					</label>
+					<p class="text-neutral-400">{$t('cx.side_sql_hint')}</p>
+				</div>
 			{/if}
-			{#if showMap}
-				{#if operation === 'write' && writeTarget === 'table'}
+
+			{#if schema}
+				<button
+					class="text-xs text-neutral-400 underline hover:text-neutral-600"
+					onclick={() => set('__manual', manualMode ? undefined : true)}
+				>
+					{manualMode ? $t('cx.use_detection') : $t('cx.use_manual')}
+				</button>
+			{/if}
+		{/if}
+		{#if showMap}
+			{#if operation === 'write' && writeTarget === 'table'}
 				<!-- Association des colonnes : automatique ou mappée -->
 				{#if currentColumns.length > 0}
 					{#if !mappingActive}
@@ -746,7 +797,9 @@
 														: e.currentTarget.value
 												)}
 											class="min-w-0 flex-1 rounded-lg border border-neutral-200 bg-white px-2 py-1 font-mono"
-											placeholder={entry.from === 'field' ? $t('cx.map_field_ph') : $t('cx.map_const_ph')}
+											placeholder={entry.from === 'field'
+												? $t('cx.map_field_ph')
+												: $t('cx.map_const_ph')}
 										/>
 									{/if}
 								</div>
@@ -754,10 +807,10 @@
 						</div>
 					{/if}
 				{/if}
-				{:else}
-					<p class="text-neutral-400">{$t('cx.mapping_hint')}</p>
-				{/if}
+			{:else}
+				<p class="text-neutral-400">{$t('cx.mapping_hint')}</p>
 			{/if}
+		{/if}
 	{/if}
 </div>
 

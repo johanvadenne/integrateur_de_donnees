@@ -96,6 +96,10 @@ export interface ConnectionInfo {
 	has_credentials: boolean;
 	created_at: string;
 	updated_at: string;
+	/** Nombre de pipelines qui référencent cette connexion. */
+	used_by_pipelines?: number;
+	last_tested_at?: string | null;
+	last_test_ok?: boolean | null;
 }
 
 export interface Plugin {
