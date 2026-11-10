@@ -14,6 +14,11 @@
 | [07-vision-strategique.md](07-vision-strategique.md) | **Cap stratégique** : la catégorie à posséder, grands paris, fossé défensif, graines à planter |
 | [08-feuille-de-route.md](08-feuille-de-route.md) | **Feuille de route** A→B→D : phases, jalons, dépendances, existant vs à construire |
 | [09-outils-complementaires.md](09-outils-complementaires.md) | **Outils adjacents** : Data Store, formulaires, logs avancés, générateur PDF… (idéation filtrée) |
+| [10-strategie-de-tests.md](10-strategie-de-tests.md) | **Stratégie de tests** : couvrir un maximum de combinaisons sans explosion (property/pairwise/fuzz/métamorphique) |
+| [11-plan-tests-api.md](11-plan-tests-api.md) | **Plan de tests API** : auth/sécurité/RBAC + handlers/données (cas [U]/[DB]/[gRPC], non-régressions) |
+| [12-plan-tests-moteur.md](12-plan-tests-moteur.md) | **Plan de tests moteur** : cœur/transfo (property/métamorphique/fuzz) + connecteurs/scripts/sandbox/gRPC |
+| [13-plan-tests-frontend.md](13-plan-tests-frontend.md) | **Plan de tests frontend** : unitaire Vitest + composant + E2E Playwright + a11y |
+| [14-ux-disposition.md](14-ux-disposition.md) | **UX / mise en page** : pourquoi la disposition paraît maladroite + système à mettre en place |
 | [03-performance.md](03-performance.md) | Débit, mémoire, connexions, front |
 | [04-autres.md](04-autres.md) | Déploiement, config, tests, dette, conformité |
 
