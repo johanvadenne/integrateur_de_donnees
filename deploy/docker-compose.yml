@@ -1,0 +1,39 @@
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-borderflow}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-borderflow}
+      POSTGRES_DB: ${POSTGRES_DB:-borderflow}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-borderflow} -d $${POSTGRES_DB:-borderflow}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  engine:
+    build:
+      context: ..
+      dockerfile: engine/Dockerfile
+    restart: unless-stopped
+    environment:
+      # Écoute interne au réseau compose ; pas de publish hôte par défaut (FT-09).
+      ENGINE_GRPC_ADDR: 0.0.0.0:50051
+      ENGINE_AUTH_TOKEN: ${ENGINE_AUTH_TOKEN:?set ENGINE_AUTH_TOKEN}
+      ALLOW_INSECURE_DEFAULTS: ${ALLOW_INSECURE_DEFAULTS:-}
+      APP_ENV: ${APP_ENV:-}
+      ENGINE_ASSETS_DIR: /app/assets
+      RUST_LOG: info
+    # Décommenter seulement pour debug local depuis l’hôte :
+    # ports:
+    #   - "${ENGINE_PORT:-50051}:50051"
+    expose:
+      - "50051"
+
+volumes:
+  db-data:

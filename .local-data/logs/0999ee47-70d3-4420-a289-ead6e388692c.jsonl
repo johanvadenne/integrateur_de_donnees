@@ -1,9 +1,0 @@
-{"node_id":"src","ts":1784565045826,"type":"node_started"}
-{"bytes_out":29,"duration_ms":0,"node_id":"src","rows_out":1,"ts":1784565045826,"type":"node_completed"}
-{"columns":["annees","prenom"],"node_id":"src","rows":[{"annees":44,"prenom":"Zoé"}],"ts":1784565045827,"type":"data_preview"}
-{"checkpoint_id":"0999ee47-70d3-4420-a289-ead6e388692c-1","node_id":"src","ts":1784565045828,"type":"checkpoint"}
-{"node_id":"pg","ts":1784565045828,"type":"node_started"}
-{"bytes_out":23,"duration_ms":80,"node_id":"pg","rows_out":1,"ts":1784565045908,"type":"node_completed"}
-{"columns":["nom","age"],"node_id":"pg","rows":[{"age":44,"nom":"Zoé"}],"ts":1784565045908,"type":"data_preview"}
-{"checkpoint_id":"0999ee47-70d3-4420-a289-ead6e388692c-2","node_id":"pg","ts":1784565045910,"type":"checkpoint"}
-{"bytes_processed":52,"duration_ms":83,"rows_processed":2,"ts":1784565045910,"type":"pipeline_completed"}

@@ -1,7 +1,0 @@
-{"node_id":"inline_mrnskk2o","ts":1784223656077,"type":"node_started"}
-{"error":"input/inline : config.rows (tableau) requis","node_id":"inline_mrnskk2o","pipeline_stopped":true,"ts":1784223656077,"type":"node_failed"}
-{"error":"input/inline : config.rows (tableau) requis","failed_node_id":"inline_mrnskk2o","ts":1784223656077,"type":"pipeline_failed"}
-{"level":2,"message":"aucun checkpoint trouvé : exécution complète","node_id":"","ts":1784223673675,"type":"log"}
-{"node_id":"inline_mrnskk2o","ts":1784223673675,"type":"node_started"}
-{"error":"input/inline : config.rows (tableau) requis","node_id":"inline_mrnskk2o","pipeline_stopped":true,"ts":1784223673675,"type":"node_failed"}
-{"error":"input/inline : config.rows (tableau) requis","failed_node_id":"inline_mrnskk2o","ts":1784223673675,"type":"pipeline_failed"}

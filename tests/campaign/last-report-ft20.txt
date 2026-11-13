@@ -1,0 +1,2 @@
+SKIP ft20 — API http://127.0.0.1:8080 injoignable
+CAMPAGNE FT-20 SKIP

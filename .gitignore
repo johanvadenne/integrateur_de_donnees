@@ -1,0 +1,35 @@
+# Local / OS
+.DS_Store
+*.log
+.env
+.env.*
+!.env.example
+
+# Tooling
+node_modules/
+target/
+dist/
+build/
+.svelte-kit/
+.vite/
+.cargo-home/
+.tmp/
+engine/assets/*.wasm
+!engine/assets/.gitkeep
+engine/guests/*/target/
+engine/assets/*.wasm
+!engine/assets/.gitkeep
+engine/guests/*/target/
+
+# Local runtime data
+.local-data/
+.local-logs/
+deploy/certs/
+tests/campaign/out/
+tests/campaign/last-report.txt
+tests/campaign/fixtures/volume_*.csv
+tests/campaign/fixtures/clients_small.csv
+
+# IDE
+.idea/
+*.swp

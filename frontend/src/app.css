@@ -1,0 +1,113 @@
+:root {
+	--ink: #14201c;
+	--ink-muted: #4a5c54;
+	--paper: #f3f0e8;
+	--paper-deep: #e4ddd0;
+	--line: #c9c0b0;
+	--accent: #0f6e56;
+	--accent-hover: #0b5744;
+	--danger: #9b2c2c;
+	--surface: rgba(255, 252, 246, 0.92);
+	--shadow: 0 24px 60px rgba(20, 32, 28, 0.12);
+	--radius: 14px;
+	--font-display: 'Syne', system-ui, sans-serif;
+	--font-body: 'IBM Plex Sans', system-ui, sans-serif;
+}
+
+*,
+*::before,
+*::after {
+	box-sizing: border-box;
+}
+
+html,
+body {
+	margin: 0;
+	height: 100%;
+	font-family: var(--font-body);
+	color: var(--ink);
+	background: var(--paper);
+}
+
+#app {
+	min-height: 100%;
+}
+
+body {
+	background-image:
+		radial-gradient(ellipse 80% 60% at 10% 0%, rgba(15, 110, 86, 0.14), transparent 55%),
+		radial-gradient(ellipse 70% 50% at 100% 100%, rgba(20, 32, 28, 0.08), transparent 50%),
+		linear-gradient(160deg, #f7f4ec 0%, #ebe4d6 100%);
+	background-attachment: fixed;
+}
+
+button,
+input {
+	font: inherit;
+}
+
+a {
+	color: var(--accent);
+}
+
+button:focus-visible,
+a:focus-visible,
+summary:focus-visible,
+[role='button']:focus-visible,
+.icon-btn:focus-visible,
+[role='tab']:focus-visible,
+[role='toolbar']:focus-visible,
+[role='application']:focus-visible {
+	outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent);
+	outline-offset: 1px;
+}
+
+.skip-link {
+	position: absolute;
+	left: 0.65rem;
+	top: 0.5rem;
+	z-index: 120;
+	padding: 0.5rem 0.85rem;
+	border-radius: 8px;
+	border: 1px solid var(--line);
+	background: #fffdf8;
+	color: var(--accent);
+	font-weight: 600;
+	text-decoration: none;
+	box-shadow: var(--shadow);
+	transform: translateY(-160%);
+	transition: transform 0.15s ease;
+}
+
+.skip-link:focus {
+	transform: translateY(0);
+}
+
+.icon-btn:disabled,
+.ghost:disabled {
+	opacity: 1;
+	cursor: not-allowed;
+	color: color-mix(in srgb, var(--ink-muted) 88%, var(--line));
+}
+
+.icon-btn:disabled {
+	border-color: color-mix(in srgb, var(--line) 88%, transparent);
+	background: color-mix(in srgb, var(--paper-deep) 45%, var(--surface));
+}
+
+.ghost:disabled {
+	border-color: color-mix(in srgb, var(--line) 80%, transparent);
+	background: color-mix(in srgb, var(--paper-deep) 30%, transparent);
+}
+
+.sr-only {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	padding: 0;
+	margin: -1px;
+	overflow: hidden;
+	clip: rect(0, 0, 0, 0);
+	white-space: nowrap;
+	border: 0;
+}

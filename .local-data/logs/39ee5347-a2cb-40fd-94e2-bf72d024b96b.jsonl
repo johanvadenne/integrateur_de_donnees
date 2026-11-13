@@ -1,7 +1,0 @@
-{"node_id":"postgresql_mtecs016","ts":1794242983910,"type":"node_started"}
-{"node_id":"source","ts":1794242983910,"type":"node_started"}
-{"bytes_out":44,"duration_ms":0,"node_id":"source","rows_out":2,"ts":1794242983910,"type":"node_completed"}
-{"columns":["age","nom"],"node_id":"source","rows":[{"age":36,"nom":"Ada"},{"age":12,"nom":"Tim"}],"ts":1794242983910,"type":"data_preview"}
-{"checkpoint_id":"39ee5347-a2cb-40fd-94e2-bf72d024b96b-1","node_id":"source","ts":1794242983911,"type":"checkpoint"}
-{"error":"operation read : config.query ou config.table requis","node_id":"postgresql_mtecs016","pipeline_stopped":true,"ts":1794242983912,"type":"node_failed"}
-{"error":"operation read : config.query ou config.table requis","failed_node_id":"postgresql_mtecs016","ts":1794242983912,"type":"pipeline_failed"}

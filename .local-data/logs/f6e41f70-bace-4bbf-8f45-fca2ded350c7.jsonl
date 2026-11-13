@@ -1,9 +1,0 @@
-{"node_id":"source","ts":1784755630994,"type":"node_started"}
-{"bytes_out":44,"duration_ms":0,"node_id":"source","rows_out":2,"ts":1784755630994,"type":"node_completed"}
-{"columns":["age","nom"],"node_id":"source","rows":[{"age":36,"nom":"Ada"},{"age":12,"nom":"Tim"}],"ts":1784755630994,"type":"data_preview"}
-{"checkpoint_id":"f6e41f70-bace-4bbf-8f45-fca2ded350c7-1","node_id":"source","ts":1784755630996,"type":"checkpoint"}
-{"node_id":"majeurs","ts":1784755630996,"type":"node_started"}
-{"bytes_out":44,"duration_ms":0,"node_id":"majeurs","rows_out":2,"ts":1784755630996,"type":"node_completed"}
-{"columns":["age","nom"],"node_id":"majeurs","rows":[{"age":36,"nom":"Ada"},{"age":12,"nom":"Tim"}],"ts":1784755630996,"type":"data_preview"}
-{"checkpoint_id":"f6e41f70-bace-4bbf-8f45-fca2ded350c7-2","node_id":"majeurs","ts":1784755630997,"type":"checkpoint"}
-{"bytes_processed":88,"duration_ms":3,"rows_processed":4,"ts":1784755630997,"type":"pipeline_completed"}

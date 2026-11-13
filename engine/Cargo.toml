@@ -1,0 +1,31 @@
+[package]
+name = "borderflow-engine"
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-only"
+description = "Moteur BorderFlow — Wasmtime + gRPC (FT-05)"
+
+[[bin]]
+name = "borderflow-engine"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+prost = "0.13"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "sync"] }
+tokio-stream = "0.1"
+tonic = { version = "0.12", features = ["tls"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+wasmtime = "27"
+wasmtime-wasi = "27"
+
+[build-dependencies]
+tonic-build = "0.12"
+protoc-bin-vendored = "3"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

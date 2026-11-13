@@ -1,32 +1,47 @@
-# Intégrateur de données — workspace local
+# BorderFlow
 
-Espace de travail regroupant la documentation et les 4 repos du projet
-(destinés à devenir des repositories GitHub indépendants — T-001).
+Plateforme web d’intégration de données : composer des pipelines en nœuds,
+les exécuter dans un moteur isolé (WASM), et les opérer (exécutions, logs,
+planifications) depuis la même interface.
 
-| Dossier | Rôle |
-|---------|------|
-| `spec-integrateur-v2.md` | Spécifications techniques (v2.1) |
-| `taches-integrateur-v2.md` | Plan de développement — 151 tâches (v2.1) |
-| `integrateur-api/` | Backend API — Actix Web (Rust) |
-| `integrateur-engine/` | Moteur d'exécution WASM — Wasmtime + gRPC (Rust) |
-| `integrateur-frontend/` | Interface web SvelteKit + future app desktop Tauri |
-| `integrateur-deploy/` | Docker Compose, Nginx, documentation d'installation |
+> *Composer un flux, le lancer en confiance, comprendre ce qui s’est passé.*
 
-## Démarrage rapide (dev, sans Docker)
+## État du dépôt
+
+Branche active de reconstruction : **`rebuild/from-scratch`**.
+
+Le code applicatif est **reconstruit depuis zéro**. L’ancien monorepo v2 est
+conservé en lecture seule sous [`archive/`](archive/) (spec, analyses, retours,
+implémentation de référence).
+
+- Vision produit : [`docs/vision.md`](docs/vision.md)
+- Fiches techniques : [`docs/fiches/`](docs/fiches/)
+- Agents / skills Cursor : [`AGENTS.md`](AGENTS.md), [`.cursor/`](.cursor/)
+
+## Architecture cible
+
+| Composant | Stack | Rôle |
+|-----------|-------|------|
+| Frontend | SvelteKit | Studio, ops, admin (web uniquement) |
+| API | Rust / Actix | Auth, CRUD, orchestration |
+| Moteur | Rust / Wasmtime + gRPC | Exécution sandboxée |
+| Données / deploy | PostgreSQL + Docker | Persistance et installation |
+
+**Hors scope immédiat :** application desktop Tauri.
+
+## Démarrer (slice auth)
 
 ```bash
-# Terminal 1 — moteur
-cd integrateur-engine && cargo run     # gRPC sur :50051
+# Terminal 1 — API
+cd api && cargo run          # http://127.0.0.1:8080
 
-# Terminal 2 — API
-cd integrateur-api && cargo run        # REST sur :8080 (BDD optionnelle en dev)
-
-# Terminal 3 — frontend
-cd integrateur-frontend && npm run dev # http://localhost:5173
+# Terminal 2 — frontend
+cd frontend && npm install && npm run dev   # http://localhost:5173
 ```
 
-## À faire avant le premier push
+Page de connexion : `/login`  
+Compte démo : `demo@borderflow.local` / `BorderFlow1!`
 
-- Installer git (`winget install Git.Git`), puis `git init` dans chaque repo
-- Créer les repos GitHub et configurer les protections de branches (T-001)
-- Choisir la licence : AGPLv3 ou BSL (spec §1)
+## Licence
+
+À finaliser (AGPLv3 ou BSL — voir archive / décisions produit).

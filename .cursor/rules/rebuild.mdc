@@ -1,0 +1,14 @@
+---
+description: Règles du rebuild BorderFlow from scratch
+alwaysApply: true
+---
+
+# Rebuild BorderFlow
+
+- Produit : **BorderFlow** (intégration de données, web d'abord).
+- `archive/` est une **référence morte** : leçons, retours, pièges. Ne jamais y reporter du code tel quel comme source de vérité.
+- Reconstruction **slice par slice**, guidée par une fiche dans `docs/fiches/`.
+- Pas de Tauri / desktop tant que non décidé autrement.
+- Stack de départ : API Actix (Rust), moteur Wasmtime + gRPC, frontend SvelteKit, PostgreSQL, Docker.
+- Avant une feature : lire la fiche concernée + skill `archive-mine` si besoin.
+- Docs produit : `docs/vision.md` ; contrats techniques : `docs/fiches/`.
