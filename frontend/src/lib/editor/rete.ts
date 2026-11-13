@@ -621,6 +621,92 @@ export async function createFlowEditor(
 		await centerAtZoom(raw);
 	}
 
+	/** Range les modules en colonnes selon le graphe (sources → cibles). */
+	async function arrangeInSequence() {
+		const nodes = editor.getNodes() as FlowEditorNode[];
+		if (nodes.length === 0) return;
+
+		const ids = nodes.map((n) => n.id);
+		const idSet = new Set(ids);
+		const outgoing = new Map<string, string[]>();
+		const remainingIn = new Map<string, number>();
+		for (const id of ids) {
+			outgoing.set(id, []);
+			remainingIn.set(id, 0);
+		}
+		for (const conn of editor.getConnections()) {
+			if (!idSet.has(conn.source) || !idSet.has(conn.target)) continue;
+			if (conn.source === conn.target) continue;
+			outgoing.get(conn.source)!.push(conn.target);
+			remainingIn.set(conn.target, (remainingIn.get(conn.target) ?? 0) + 1);
+		}
+
+		const reading = new Map(
+			nodesOrderedByReading().map((n, i) => [n.id, i] as const)
+		);
+		const byReading = (a: string, b: string) =>
+			(reading.get(a) ?? 0) - (reading.get(b) ?? 0);
+
+		const layerOf = new Map<string, number>();
+		const queue = ids
+			.filter((id) => (remainingIn.get(id) ?? 0) === 0)
+			.sort(byReading);
+		for (const id of queue) layerOf.set(id, 0);
+
+		let qi = 0;
+		while (qi < queue.length) {
+			const id = queue[qi++]!;
+			const layer = layerOf.get(id) ?? 0;
+			for (const next of outgoing.get(id) ?? []) {
+				layerOf.set(next, Math.max(layerOf.get(next) ?? 0, layer + 1));
+				const left = (remainingIn.get(next) ?? 1) - 1;
+				remainingIn.set(next, left);
+				if (left === 0) queue.push(next);
+			}
+		}
+
+		const maxLayer = Math.max(0, ...[...layerOf.values()]);
+		for (const id of ids) {
+			if (!layerOf.has(id)) layerOf.set(id, maxLayer + 1);
+		}
+
+		const layers = new Map<number, string[]>();
+		for (const id of ids) {
+			const layer = layerOf.get(id) ?? 0;
+			const list = layers.get(layer) ?? [];
+			list.push(id);
+			layers.set(layer, list);
+		}
+		for (const list of layers.values()) list.sort(byReading);
+
+		const gapX = GRID * 5;
+		const gapY = GRID * 3;
+		const originX = GRID * 2;
+		const originY = GRID * 2;
+		const colWidth = Math.max(...nodes.map((n) => n.width), 180);
+
+		const wasLoading = loading;
+		loading = true;
+		try {
+			const sortedLayers = [...layers.keys()].sort((a, b) => a - b);
+			for (const layer of sortedLayers) {
+				const list = layers.get(layer) ?? [];
+				let y = originY;
+				const x = originX + layer * (colWidth + gapX);
+				for (const id of list) {
+					const node = editor.getNode(id) as FlowEditorNode | undefined;
+					await area.translate(id, { x, y });
+					y += (node?.height ?? 108) + gapY;
+				}
+			}
+		} finally {
+			loading = wasLoading;
+		}
+
+		onChange();
+		await fitView();
+	}
+
 	async function resetView() {
 		await centerAtZoom(1);
 	}
@@ -948,6 +1034,7 @@ export async function createFlowEditor(
 		},
 		fitView,
 		resetView,
+		arrangeInSequence,
 		getZoom: () => area.area.transform.k,
 		destroy: () => {
 			for (const clean of marqueeCleanups) clean();

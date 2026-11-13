@@ -98,6 +98,8 @@
 	let targetTab = $state<TargetTab>('connexion');
 
 	const selectedConn = $derived(connections.find((c) => c.id === connectionId));
+	/** Id présent mais absent du catalogue (ex. flux de campagne / UUID fantôme). */
+	const orphanConnection = $derived(!!connectionId.trim() && !selectedConn);
 	const availableFormats = $derived(formatsForConnector(selectedConn?.connector_type));
 
 	function mappingCount(sourceName: string): number {
@@ -134,7 +136,7 @@
 		onPersist();
 	}
 
-	const canRead = $derived(!!connectionId && !!path.trim());
+	const canRead = $derived(!!selectedConn && !!path.trim());
 </script>
 
 <div class="panel-layout">
@@ -205,7 +207,16 @@
 			<label>
 				Connecteur
 				<div class="conn-row">
-					<select class="compact" bind:value={connectionId} onchange={onConnectionChange}>
+					<!-- value contrôlée (pas bind) : un id orphelin ne doit pas être écrasé par le <select>. -->
+					<select
+						class="compact"
+						class:invalid={orphanConnection}
+						value={selectedConn ? connectionId : ''}
+						onchange={(e) => {
+							connectionId = (e.currentTarget as HTMLSelectElement).value;
+							onConnectionChange();
+						}}
+					>
 						<option value="">Choisir…</option>
 						{#each connections as conn}
 							<option value={conn.id}>{conn.name}</option>
@@ -220,7 +231,10 @@
 					>
 				</div>
 			</label>
-			{#if connectionId}
+			{#if orphanConnection}
+				<p class="conn-warn" role="status">Ce connecteur n’existe plus — choisissez-en un autre.</p>
+			{/if}
+			{#if selectedConn}
 				<label>
 					Chemin
 					<div class="conn-row">
@@ -520,6 +534,16 @@
 		grid-template-columns: minmax(0, 1fr) auto;
 		gap: 0.35rem;
 		align-items: center;
+	}
+	select.invalid {
+		border-color: color-mix(in srgb, var(--danger) 55%, var(--line));
+		color: var(--danger);
+	}
+	.conn-warn {
+		margin: -0.15rem 0 0;
+		font-size: 0.78rem;
+		color: var(--danger);
+		max-width: 34rem;
 	}
 	input,
 	select {

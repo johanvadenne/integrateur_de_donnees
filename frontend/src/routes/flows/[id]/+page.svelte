@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { beforeNavigate, goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { onDestroy, onMount } from 'svelte';
+	import { onDestroy, onMount, untrack } from 'svelte';
 
 	import { apiFetch } from '#lib/api/client.js';
 	import type {
@@ -308,6 +308,11 @@
 	}
 
 	function syncSelection(id: string | null) {
+		// No-op si déjà désélectionné — évite une rafale d’écritures $state (boucles d’effets).
+		if (id === null && selectedId === null && selectedModuleType === null) {
+			selectedIdMemo = null;
+			return;
+		}
 		const linking = linkModeSourceMemo ?? linkModeSourceId;
 		if (linking && id !== linking) clearLinkMode();
 		selectedId = id;
@@ -467,7 +472,10 @@
 	}
 
 	function refreshDesignIssues() {
-		designIssues = collectDesignIssues(editor);
+		designIssues = collectDesignIssues(
+			editor,
+			new Set(connections.map((c) => c.id))
+		);
 	}
 
 	async function restoreGraph(doc: FlowGraphDoc) {
@@ -1151,24 +1159,33 @@
 
 	$effect(() => {
 		const id = page.params.id;
-		if (!$user || !$environment || !id) {
+		const authed = !!$user && !!$environment;
+		const already = flow?.id === id;
+		if (!authed || !id) {
 			busy = false;
 			return;
 		}
-		if (flow?.id === id) {
+		if (already) {
 			busy = false;
 			return;
 		}
-		clearRunPoll();
-		running = false;
-		liveExecutionId = null;
-		void loadFlow(id);
+		// Hors du graphe d’effets : loadFlow mute beaucoup d’état (sinon effect_update_depth_exceeded).
+		queueMicrotask(() => {
+			if (page.params.id !== id) return;
+			untrack(() => {
+				clearRunPoll();
+				running = false;
+				liveExecutionId = null;
+				void loadFlow(id);
+			});
+		});
 	});
 
 	$effect(() => {
 		const id = page.params.id;
+		const isDirty = dirty;
 		if (!id || flow?.id !== id) return;
-		openFlows.setDirty(id, dirty);
+		untrack(() => openFlows.setDirty(id, isDirty));
 	});
 
 	onDestroy(() => {
@@ -1193,6 +1210,7 @@
 		} catch {
 			connections = [];
 		}
+		refreshDesignIssues();
 	}
 
 	function showWireFlash(message: string) {
@@ -1241,7 +1259,6 @@
 		error = null;
 		loadedFlowId = null;
 		syncSelection(null);
-		closeNodePopup();
 		void warmFlowEditor();
 
 		const cachedTab = getOpenFlows().tabs.find((t) => t.id === id);
@@ -1264,9 +1281,9 @@
 					if (flow?.id === remote.id) {
 						flowName = remote.name;
 						flowDescription = remote.description ?? '';
-						// Ne pas relancer hydrate si le canevas est déjà prêt.
+						// Mettre à jour le cache méta sans remplacer `flow` (évite de relancer l’hydrate).
 						if (!isDirty && loadedFlowId === remote.id) {
-							flow = { ...remote, graph: flow.graph };
+							cacheFlow({ ...remote, graph: flow.graph });
 						}
 					}
 				} catch {
@@ -1687,15 +1704,18 @@
 		if (!id || !isProcessModule(kind)) return;
 		void tab;
 		if (!editor) return;
-		incomingFields = collectIncomingFields(id);
-		refreshJoinFields(id, kind);
+		untrack(() => {
+			incomingFields = collectIncomingFields(id);
+			refreshJoinFields(id, kind);
+		});
 	});
 
 	$effect(() => {
 		if (selectedModuleType !== 'join') return;
 		if (!joinPrefixRight) return;
 		if (joinRightPrefix.trim()) return;
-		joinRightPrefix = defaultJoinPrefix();
+		const prefix = untrack(() => defaultJoinPrefix());
+		joinRightPrefix = prefix;
 	});
 
 	function appendToFilter(token: string) {
@@ -2292,7 +2312,10 @@
 		clearLogs();
 		pushLog('info', 'Démarrage de l’exécution…');
 		try {
-			designIssues = collectDesignIssues(editor);
+			designIssues = collectDesignIssues(
+			editor,
+			new Set(connections.map((c) => c.id))
+		);
 			const blocking = designIssues.filter((i) => i.severity === 'error');
 			if (blocking.length > 0) {
 				rightPanel = 'design';
@@ -2332,57 +2355,66 @@
 	$effect(() => {
 		if (busy || !flow || !canvasEl) return;
 		const current = flow;
-		if (loadedFlowId === current.id && editor && editorHost === canvasEl) return;
+		const canvas = canvasEl;
+		// `loadedFlowId` / `editor` hors $state : lecture explicite sous untrack.
+		if (
+			untrack(() => loadedFlowId === current.id && !!editor && editorHost === canvas)
+		) {
+			return;
+		}
 		const seq = ++hydrateSeq;
 		const tabDirty = getOpenFlows().tabs.find((t) => t.id === current.id)?.dirty ?? false;
 		const snapshot = openFlows.peekDraft(current.id);
-		// Dirty sans draft (ex. F5) : pastille seule — graphe non récupérable.
 		const keepDirty = tabDirty && !!snapshot;
 		if (tabDirty && !snapshot) {
 			sessionDraftLost = true;
-			openFlows.setDirty(current.id, false);
+			untrack(() => openFlows.setDirty(current.id, false));
 		}
-		void (async () => {
-			hydrating = true;
-			try {
-				await ensureEditor();
-				if (seq !== hydrateSeq) return;
-				const ed = editor;
-				if (!ed) {
-					error = 'Impossible d’initialiser le canevas.';
-					return;
+		queueMicrotask(() => {
+			void (async () => {
+				hydrating = true;
+				try {
+					await ensureEditor();
+					if (seq !== hydrateSeq) return;
+					const ed = editor;
+					if (!ed) {
+						error = 'Impossible d’initialiser le canevas.';
+						return;
+					}
+					const remoteGraph = normalizeGraph(current.graph);
+					const graph = snapshot ? normalizeGraph(snapshot) : remoteGraph;
+					await ed.load(graph, { fit: !snapshot });
+					if (seq !== hydrateSeq) return;
+					untrack(() => {
+						openFlows.stashDraft(current.id, cloneGraph(ed.serialize()));
+						cacheFlow({ ...current, graph: ed.serialize() as Flow['graph'] });
+						openFlows.setDirty(current.id, keepDirty);
+						clipboardSourceId.set(null);
+						refreshDesignIssues();
+					});
+					maxArchivedLogs = clampMaxLogs(Number(graph.settings?.max_archived_logs ?? 500));
+					ed.setSettings({ max_archived_logs: maxArchivedLogs });
+					runLogs = trimLogs(restoreRunLogs(current.id), maxArchivedLogs);
+					historyPast = [];
+					historyFuture = [];
+					committedGraph = cloneGraph(keepDirty ? remoteGraph : ed.serialize());
+					clipboardMemo = null;
+					clipboard = null;
+					loadedFlowId = current.id;
+					dirty = keepDirty;
+					selectedHistoryId = null;
+					selectedHistoryItem = null;
+					selectedHistoryLogs = null;
+					void refreshHistory();
+				} catch (e) {
+					if (seq !== hydrateSeq) return;
+					error = e instanceof Error ? e.message : String(e);
+					loadedFlowId = null;
+				} finally {
+					if (seq === hydrateSeq) hydrating = false;
 				}
-				const remoteGraph = normalizeGraph(current.graph);
-				const graph = snapshot ? normalizeGraph(snapshot) : remoteGraph;
-				await ed.load(graph, { fit: !snapshot });
-				if (seq !== hydrateSeq) return;
-				openFlows.stashDraft(current.id, cloneGraph(ed.serialize()));
-				cacheFlow({ ...current, graph: ed.serialize() as Flow['graph'] });
-				maxArchivedLogs = clampMaxLogs(Number(graph.settings?.max_archived_logs ?? 500));
-				ed.setSettings({ max_archived_logs: maxArchivedLogs });
-				runLogs = trimLogs(restoreRunLogs(current.id), maxArchivedLogs);
-				historyPast = [];
-				historyFuture = [];
-				committedGraph = cloneGraph(keepDirty ? remoteGraph : ed.serialize());
-				clipboardMemo = null;
-				clipboard = null;
-				clipboardSourceId.set(null);
-				loadedFlowId = current.id;
-				dirty = keepDirty;
-				openFlows.setDirty(current.id, keepDirty);
-				selectedHistoryId = null;
-				selectedHistoryItem = null;
-				selectedHistoryLogs = null;
-				refreshDesignIssues();
-				void refreshHistory();
-			} catch (e) {
-				if (seq !== hydrateSeq) return;
-				error = e instanceof Error ? e.message : String(e);
-				loadedFlowId = null;
-			} finally {
-				if (seq === hydrateSeq) hydrating = false;
-			}
-		})();
+			})();
+		});
 	});
 
 	function focusDesignIssue(issue: DesignIssue) {
@@ -2409,7 +2441,8 @@
 				{/if}
 				<button
 					type="button"
-					class="ghost"
+					class:ghost={!dirty}
+					class:save-needed={dirty}
 					disabled={!dirty || saving}
 					title={dirty ? 'Enregistrer (Ctrl+S)' : 'Aucun changement'}
 					onclick={saveAll}
@@ -2480,6 +2513,21 @@
 				{#if zoomPercent !== 100}
 					<span class="zoom-pct" title="Zoom actuel">{zoomPercent}%</span>
 				{/if}
+				<button
+					type="button"
+					class="icon-btn"
+					title="Ranger les modules"
+					aria-label="Ranger les modules"
+					disabled={!flow || busy || hydrating}
+					onclick={() => void editor?.arrangeInSequence()}
+				>
+					<svg viewBox="0 0 24 24" aria-hidden="true"
+						><path
+							fill="currentColor"
+							d="M3 7h6v10H3V7zm8 0h6v10h-6V7zm8 0h2v10h-2V7z"
+						/></svg
+					>
+				</button>
 				<button
 					type="button"
 					class="icon-btn"
@@ -3106,6 +3154,13 @@
 
 	.ghost {
 		background: transparent !important;
+	}
+
+	.actions .save-needed {
+		border: 0 !important;
+		background: #b45309 !important;
+		color: #fff8f0;
+		font-weight: 600;
 	}
 
 	.ghost.published {

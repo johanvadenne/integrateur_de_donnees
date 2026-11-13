@@ -11,7 +11,10 @@ export type DesignIssue = {
 };
 
 /** Règles de conception v0 — extensibles au fur et à mesure. */
-export function collectDesignIssues(editor: FlowEditor | null): DesignIssue[] {
+export function collectDesignIssues(
+	editor: FlowEditor | null,
+	knownConnectionIds?: Set<string> | null
+): DesignIssue[] {
 	if (!editor) return [];
 	const issues: DesignIssue[] = [];
 	const nodes = editor.serialize().nodes.map((n) => ({
@@ -62,12 +65,24 @@ export function collectDesignIssues(editor: FlowEditor | null): DesignIssue[] {
 		const writeOnly = isWriteOnlyNode(node.type, conf);
 
 		if (readOnly || writeOnly) {
-			if (!String(conf.connection_id ?? '').trim()) {
+			const connId = String(conf.connection_id ?? '').trim();
+			if (!connId) {
 				issues.push({
 					id: `${node.id}-conn`,
 					nodeId: node.id,
 					severity: 'error',
 					message: `${node.label} : connecteur manquant.`
+				});
+			} else if (
+				knownConnectionIds &&
+				knownConnectionIds.size > 0 &&
+				!knownConnectionIds.has(connId)
+			) {
+				issues.push({
+					id: `${node.id}-conn-missing`,
+					nodeId: node.id,
+					severity: 'error',
+					message: `${node.label} : connecteur introuvable.`
 				});
 			}
 			if (!String(conf.path ?? '').trim()) {

@@ -17,14 +17,19 @@
 	);
 	const showChrome = $derived(!!($user && $environment) && !bare);
 
-	const studioActive = $derived(pathname === '/' || pathname.startsWith('/flows'));
+	/** Studio = board `/` uniquement ; l’éditeur de mapping (`/flows/…`) n’active pas le rail. */
+	const studioActive = $derived(pathname === '/');
 	const opsActive = $derived(pathname.startsWith('/ops'));
 	const settingsActive = $derived(
 		pathname.startsWith('/settings') || pathname.startsWith('/profile')
 	);
 
 	$effect(() => {
-		if (studioActive && $user && $environment) {
+		if (
+			$user &&
+			$environment &&
+			(studioActive || pathname.startsWith('/flows'))
+		) {
 			void warmFlowEditor();
 		}
 	});

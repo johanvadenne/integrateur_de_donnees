@@ -129,10 +129,10 @@
 		background: transparent !important;
 	}
 
-	.danger {
-		border: 0;
-		background: var(--danger);
-		color: #fff8f7;
+	.actions button.danger {
+		border: 0 !important;
+		background: var(--danger) !important;
+		color: #fff8f7 !important;
 		font-weight: 600;
 	}
 </style>

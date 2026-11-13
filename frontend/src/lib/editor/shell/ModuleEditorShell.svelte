@@ -195,7 +195,11 @@
 	$effect(() => {
 		void editBandCollapsed;
 		void previewBandCollapsed;
-		if (flowId) persistPrefs();
+		void editBandHeight;
+		void previewBandHeight;
+		if (!flowId) return;
+		// Évite de re-tracker les lectures internes de persistPrefs dans une boucle d’effets.
+		queueMicrotask(() => persistPrefs());
 	});
 </script>
 
