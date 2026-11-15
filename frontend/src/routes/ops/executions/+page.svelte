@@ -80,7 +80,16 @@
 	<div class="page">
 		<main>
 			<div class="toolbar">
-				<h1>Exécutions</h1>
+				<div>
+					<h1>Exécutions</h1>
+					<nav class="ops-nav" aria-label="Ops">
+						<span aria-current="page">Exécutions</span>
+						<a href="/ops/schedules">Schedules</a>
+						<a href="/ops/webhook-events">Webhooks</a>
+						<a href="/ops/schema-registry">Schema Registry</a>
+						<a href="/ops/alerts">Alertes</a>
+					</nav>
+				</div>
 				<div class="filters">
 					<label>
 						Statut
@@ -199,6 +208,15 @@
 		margin: 0;
 		font-family: var(--font-display);
 		font-size: 1.6rem;
+	}
+	.ops-nav {
+		display: flex;
+		gap: 0.75rem;
+		margin-top: 0.35rem;
+		font-size: 0.85rem;
+	}
+	.ops-nav a {
+		color: inherit;
 	}
 	.filters {
 		display: flex;

@@ -1,4 +1,4 @@
-//! Filtrage egress / anti-SSRF (FT-09) pour hôtes sortants (FTP/SFTP, …).
+//! Filtrage egress / anti-SSRF (FT-09) pour hôtes sortants (FTP/SFTP, HTTP…).
 //!
 //! Par défaut : refuse loopback, link-local, RFC1918, ULA, unspecified.
 //! Opt-in LAN : `ALLOW_PRIVATE_EGRESS=true`.
@@ -45,6 +45,30 @@ pub fn validate_outbound_host(host: &str, port: u16) -> Result<(), AppError> {
         ensure_allowed(addr.ip())?;
     }
     Ok(())
+}
+
+/// Valide une URL http(s) avant requête sortante (connecteur HTTP, …).
+pub fn validate_outbound_url(raw: &str) -> Result<(), AppError> {
+    let raw = raw.trim();
+    if raw.is_empty() {
+        return Err(AppError::BadRequest("URL vide".into()));
+    }
+    let parsed = url::Url::parse(raw).map_err(|e| AppError::BadRequest(format!("URL invalide : {e}")))?;
+    match parsed.scheme() {
+        "http" | "https" => {}
+        other => {
+            return Err(AppError::BadRequest(format!(
+                "schéma URL non autorisé : {other}"
+            )));
+        }
+    }
+    let host = parsed
+        .host_str()
+        .ok_or_else(|| AppError::BadRequest(format!("URL sans hôte : {raw}")))?;
+    let port = parsed
+        .port_or_known_default()
+        .unwrap_or(if parsed.scheme() == "https" { 443 } else { 80 });
+    validate_outbound_host(host, port)
 }
 
 fn ensure_allowed(ip: IpAddr) -> Result<(), AppError> {
@@ -98,5 +122,21 @@ mod tests {
         assert!(validate_outbound_host("127.0.0.1", 21).is_err());
         assert!(validate_outbound_host("localhost", 22).is_err());
         assert!(validate_outbound_host("10.0.0.1", 22).is_err());
+    }
+
+    #[test]
+    fn rejects_private_http_urls() {
+        if allow_private_egress() {
+            return;
+        }
+        assert!(validate_outbound_url("http://localhost/x").is_err());
+        assert!(validate_outbound_url("http://127.0.0.1/").is_err());
+        assert!(validate_outbound_url("http://10.0.0.5/a").is_err());
+        assert!(validate_outbound_url("ftp://example.com/").is_err());
+    }
+
+    #[test]
+    fn accepts_public_literal_url() {
+        assert!(validate_outbound_url("https://1.1.1.1/dns").is_ok());
     }
 }

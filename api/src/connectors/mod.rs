@@ -1,6 +1,40 @@
-//! Connecteurs FTP / SFTP (test + lecture) — tranche moteur minimale dans l’API.
+//! Connecteurs FTP / SFTP / fichier / SQL / NoSQL — tranche moteur minimale dans l’API.
 
+pub mod athena;
+pub mod azure_blob;
+pub mod azure_sql;
+pub mod bigquery;
+pub mod cassandra;
+pub mod databricks;
+pub mod dynamodb;
+pub mod duckdb_conn;
+pub mod elasticsearch;
 pub mod file;
+pub mod gcs;
+pub mod gremlin;
+pub mod graphql_conn;
+pub mod hubspot;
+pub mod imap_mail;
+pub mod lakehouse;
+pub mod http;
+pub mod kafka;
+pub mod mongodb;
+pub mod mysql;
+pub mod neo4j;
+pub mod opensearch;
+pub mod oracle_conn;
+pub mod postgres;
+pub mod rabbitmq;
+pub mod redis_conn;
+pub mod redshift;
+pub mod s3;
+pub mod salesforce;
+pub mod slack;
+pub mod smtp_mail;
+pub mod snowflake;
+pub mod sqlserver;
+pub mod sqlite;
+pub mod tabular_json;
 mod ftp;
 mod sftp;
 
@@ -29,6 +63,43 @@ pub async fn test_connection(connector_type: &str, merged: &Value) -> TestResult
         "sftp" => sftp::test(merged).await,
         "ftp" => ftp::test(merged).await,
         "file" => file::test(merged).await,
+        "s3" => s3::test(merged).await,
+        "gcs" => gcs::test(merged).await,
+        "azure_blob" => azure_blob::test(merged).await,
+        "postgresql" => postgres::test(merged).await,
+        "mysql" => mysql::test(merged).await,
+        "sqlite" => sqlite::test(merged).await,
+        "sqlserver" | "azure_sql" => {
+            if connector_type == "azure_sql" {
+                azure_sql::test(merged).await
+            } else {
+                sqlserver::test(merged).await
+            }
+        }
+        "duckdb" => duckdb_conn::test(merged).await,
+        "mongodb" => mongodb::test(merged).await,
+        "redis" => redis_conn::test(merged).await,
+        "elasticsearch" => elasticsearch::test(merged).await,
+        "opensearch" => opensearch::test(merged).await,
+        "http" => http::test(merged).await,
+        "graphql" => graphql_conn::test(merged).await,
+        "oracle" => oracle_conn::test(merged).await,
+        "snowflake" => snowflake::test(merged).await,
+        "bigquery" => bigquery::test(merged).await,
+        "kafka" => kafka::test(merged).await,
+        "rabbitmq" => rabbitmq::test(merged).await,
+        "cassandra" => cassandra::test(merged).await,
+        "neo4j" => neo4j::test(merged).await,
+        "dynamodb" => dynamodb::test(merged).await,
+        "gremlin" => gremlin::test(merged).await,
+        "redshift" => redshift::test(merged).await,
+        "databricks" => databricks::test(merged).await,
+        "athena" => athena::test(merged).await,
+        "salesforce" => salesforce::test(merged).await,
+        "hubspot" => hubspot::test(merged).await,
+        "slack" => slack::test(merged).await,
+        "imap" => imap_mail::test(merged).await,
+        "smtp" => smtp_mail::test(merged).await,
         other => Err(AppError::BadRequest(format!(
             "type de connecteur non supporté : {other}"
         ))),
@@ -57,6 +128,27 @@ pub async fn list_dir(
         "sftp" => sftp::list(merged, path).await,
         "ftp" => ftp::list(merged, path).await,
         "file" => file::list(merged, path).await,
+        "s3" => s3::list(merged, path).await,
+        "gcs" => gcs::list(merged, path).await,
+        "azure_blob" => azure_blob::list(merged, path).await,
+        other => Err(AppError::BadRequest(format!(
+            "type de connecteur non supporté : {other}"
+        ))),
+    }
+}
+
+pub async fn read_bytes(
+    connector_type: &str,
+    merged: &Value,
+    path: &str,
+) -> Result<Vec<u8>, AppError> {
+    match connector_type {
+        "sftp" => sftp::read(merged, path).await,
+        "ftp" => ftp::read(merged, path).await,
+        "file" => file::read(merged, path).await,
+        "s3" => s3::read(merged, path).await,
+        "gcs" => gcs::read(merged, path).await,
+        "azure_blob" => azure_blob::read(merged, path).await,
         other => Err(AppError::BadRequest(format!(
             "type de connecteur non supporté : {other}"
         ))),
@@ -68,19 +160,10 @@ pub async fn read_file(
     merged: &Value,
     path: &str,
     format: &str,
+    opts: &crate::tabular::TabularOpts,
 ) -> Result<ReadResult, AppError> {
-    let bytes = match connector_type {
-        "sftp" => sftp::read(merged, path).await?,
-        "ftp" => ftp::read(merged, path).await?,
-        "file" => file::read(merged, path).await?,
-        other => {
-            return Err(AppError::BadRequest(format!(
-                "type de connecteur non supporté : {other}"
-            )))
-        }
-    };
-
-    let preview = preview_bytes(&bytes, format);
+    let bytes = read_bytes(connector_type, merged, path).await?;
+    let preview = crate::tabular::preview_tabular(&bytes, format, opts);
     Ok(ReadResult {
         ok: true,
         message: format!("{} octet(s) lus", bytes.len()),
@@ -99,6 +182,9 @@ pub async fn write_file(
         "sftp" => sftp::write(merged, path, bytes).await,
         "ftp" => ftp::write(merged, path, bytes).await,
         "file" => file::write(merged, path, bytes).await,
+        "s3" => s3::write(merged, path, bytes).await,
+        "gcs" => gcs::write(merged, path, bytes).await,
+        "azure_blob" => azure_blob::write(merged, path, bytes).await,
         other => Err(AppError::BadRequest(format!(
             "type de connecteur non supporté : {other}"
         ))),
@@ -129,95 +215,4 @@ pub fn merge_config_credentials(config: &Value, credentials: &Value) -> Value {
         }
     }
     merged
-}
-
-fn preview_bytes(bytes: &[u8], format: &str) -> Value {
-    let text = String::from_utf8_lossy(bytes);
-    match format {
-        "json" => match objects_preview_from_json(&text) {
-            Some(rows) => json!({ "rows": rows }),
-            None => json!({ "raw": text.chars().take(2000).collect::<String>() }),
-        },
-        "jsonl" => match objects_preview_from_jsonl(&text) {
-            Some(rows) => json!({ "rows": rows }),
-            None => json!({ "raw": text.chars().take(2000).collect::<String>() }),
-        },
-        "csv" => {
-            let rows: Vec<Vec<String>> = text
-                .lines()
-                .take(21)
-                .map(|line| line.split(',').map(|c| c.trim().to_string()).collect())
-                .collect();
-            json!({ "rows": rows })
-        }
-        _ => json!({ "raw": text.chars().take(2000).collect::<String>() }),
-    }
-}
-
-fn value_as_cell(v: &Value) -> String {
-    match v {
-        Value::Null => String::new(),
-        Value::Bool(b) => b.to_string(),
-        Value::Number(n) => n.to_string(),
-        Value::String(s) => s.clone(),
-        other => other.to_string(),
-    }
-}
-
-fn maps_to_preview_rows(objs: &[serde_json::Map<String, Value>]) -> Vec<Vec<String>> {
-    let mut headers = Vec::new();
-    for obj in objs {
-        for k in obj.keys() {
-            if !headers.iter().any(|h| h == k) {
-                headers.push(k.clone());
-            }
-        }
-    }
-    let mut rows = Vec::with_capacity(objs.len() + 1);
-    rows.push(headers.clone());
-    for obj in objs.iter().take(20) {
-        rows.push(
-            headers
-                .iter()
-                .map(|h| obj.get(h).map(value_as_cell).unwrap_or_default())
-                .collect(),
-        );
-    }
-    rows
-}
-
-fn objects_preview_from_json(text: &str) -> Option<Vec<Vec<String>>> {
-    let parsed: Value = serde_json::from_str(text.trim()).ok()?;
-    let objs: Vec<serde_json::Map<String, Value>> = match parsed {
-        Value::Array(arr) => arr
-            .into_iter()
-            .filter_map(|v| v.as_object().cloned())
-            .take(20)
-            .collect(),
-        Value::Object(map) => vec![map],
-        _ => return None,
-    };
-    if objs.is_empty() {
-        return None;
-    }
-    Some(maps_to_preview_rows(&objs))
-}
-
-fn objects_preview_from_jsonl(text: &str) -> Option<Vec<Vec<String>>> {
-    let mut objs = Vec::new();
-    for line in text.lines().take(20) {
-        let line = line.trim();
-        if line.is_empty() {
-            continue;
-        }
-        let parsed: Value = serde_json::from_str(line).ok()?;
-        match parsed {
-            Value::Object(map) => objs.push(map),
-            _ => return None,
-        }
-    }
-    if objs.is_empty() {
-        return None;
-    }
-    Some(maps_to_preview_rows(&objs))
 }

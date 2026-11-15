@@ -1,0 +1,6 @@
+id,nom,email,ville,pays,actif
+1,Alice Martin,alice.martin@example.com,Lyon,FR,true
+2,Bruno Dupont,bruno.dupont@example.com,Paris,FR,true
+3,Carla Rossi,carla.rossi@example.it,Milan,IT,false
+4,Diego Silva,diego.silva@example.es,Madrid,ES,true
+5,Emma Bernard,emma.bernard@example.com,Nantes,FR,true

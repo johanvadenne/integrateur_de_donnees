@@ -17,6 +17,7 @@
 	} from '#lib/api/types.js';
 	import ConnectionCreateDialog from '#lib/components/ConnectionCreateDialog.svelte';
 	import PathBrowser from '#lib/components/PathBrowser.svelte';
+	import SheetPickerDialog from '#lib/components/SheetPickerDialog.svelte';
 	import ExecutionLogTree from '#lib/ops/ExecutionLogTree.svelte';
 	import ExecutionStatusBadge from '#lib/ops/ExecutionStatusBadge.svelte';
 	import { formatDuration, formatWhen, isTerminal, statusLabel } from '#lib/ops/status.js';
@@ -26,6 +27,7 @@
 		isReadOnlyNode,
 		isWriteOnlyNode,
 		moduleDef,
+		normalizeSheetNames,
 		PALETTE_MODULES,
 		type ConnectionMode,
 		type ModuleKind
@@ -60,6 +62,11 @@
 		type FlowGraphDoc
 	} from '#lib/editor/rete.js';
 	import { createWireFlash } from '#lib/editor/wireFlash.js';
+	import {
+		formatFromSpreadsheetPath,
+		formatNeedsSheet,
+		pathLooksSpreadsheet
+	} from '#lib/editor/formats.js';
 	import { startActivityKeepalive, stopActivityKeepalive, user } from '#lib/stores/auth.js';
 	import { environment } from '#lib/stores/context.js';
 	import {
@@ -123,6 +130,24 @@
 	let hydrating = $state(false);
 	let saving = $state(false);
 	let publishing = $state(false);
+	let webhookInfo = $state<{
+		id: string;
+		enabled: boolean;
+		url_path: string;
+		created_at?: string;
+		auth_mode?: string;
+	} | null>(null);
+	let webhookSecretOnce = $state<string | null>(null);
+	let webhookBusy = $state(false);
+	let webhookAuthMode = $state<'secret' | 'hmac'>('secret');
+	let scheduleInfo = $state<{
+		id: string;
+		cron_expr: string;
+		enabled: boolean;
+		next_run_at?: string | null;
+	} | null>(null);
+	let scheduleCron = $state('*/15 * * * *');
+	let scheduleBusy = $state(false);
 	let running = $state(false);
 	let dirty = $state(false);
 	/** Fallback si dirty en meta mais draft session absent (quota / vieux onglet). */
@@ -158,9 +183,40 @@
 	let selectedPath = $state('');
 	let selectedFormat = $state('csv');
 	let selectedSeparators = $state<SepKey[]>(['semicolon', 'newline']);
+	let selectedSheet = $state('');
+	let selectedSheets = $state<string[]>([]);
+	let selectedXmlRowTag = $state('row');
+	let selectedFixedWidths = $state('');
+	let selectedHtmlTableIndex = $state('0');
+	let selectedTable = $state('');
+	let selectedQuery = $state('');
+	let selectedLimit = $state('1000');
+	let selectedTruncate = $state(false);
+	let selectedConnectorMode = $state('');
+	let selectedS3Path = $state('');
+	let selectedIamRole = $state('');
+	let selectedEosMode = $state('none');
+	let selectedMongoDatabase = $state('');
+	let selectedCollection = $state('');
+	let selectedFilter = $state('{}');
+	let selectedGraphqlSubscription = $state(false);
+	let selectedRedisOperation = $state('keys');
+	let selectedRedisKey = $state('');
+	let selectedRedisPattern = $state('*');
+	let selectedEsIndex = $state('');
+	let selectedHttpMethod = $state('GET');
+	let selectedItemsPath = $state('');
+	let selectedPaginationMode = $state('none');
+	let selectedPageParam = $state('offset');
+	let selectedCursorPath = $state('next_cursor');
+	let selectedMaxPages = $state('10');
 	let connections = $state<Connection[]>([]);
 	let createDialogOpen = $state(false);
 	let pathBrowserOpen = $state(false);
+	let sheetPickerOpen = $state(false);
+	let sheetPickerSheets = $state<string[]>([]);
+	let sheetPickerBusy = $state(false);
+	let sheetPickerError = $state<string | null>(null);
 	let processPopupTab = $state<ProcessTab>('entrants');
 	let schemaFields = $state<FieldDef[]>([]);
 	let incomingFields = $state<FieldDef[]>([]);
@@ -330,6 +386,64 @@
 		selectedPath = node ? String(node.config?.path ?? '') : '';
 		selectedFormat = node ? String(node.config?.format ?? 'csv') : 'csv';
 		selectedSeparators = normalizeSeparators(node?.config?.separators);
+		selectedSheets = node ? normalizeSheetNames(node.config?.sheets) : [];
+		selectedSheet = node
+			? String(node.config?.sheet ?? selectedSheets[0] ?? '')
+			: '';
+		selectedXmlRowTag = node
+			? String(node.config?.xml_row_tag ?? 'row').trim() || 'row'
+			: 'row';
+		selectedFixedWidths = node
+			? Array.isArray(node.config?.fixed_widths)
+				? (node.config.fixed_widths as unknown[]).join(',')
+				: String(node.config?.fixed_widths ?? '')
+			: '';
+		selectedHtmlTableIndex = node
+			? String(node.config?.html_table_index ?? '0')
+			: '0';
+		selectedTable = node
+			? String(node.config?.table ?? node.config?.topic ?? node.config?.queue ?? '')
+			: '';
+		selectedQuery = node ? String(node.config?.query ?? '') : '';
+		selectedLimit = node
+			? node.config?.limit != null
+				? String(node.config.limit)
+				: '1000'
+			: '1000';
+		selectedTruncate = node ? Boolean(node.config?.truncate) : false;
+		selectedConnectorMode = node
+			? String(node.config?.mode ?? node.config?.redshift_mode ?? node.config?.api_mode ?? '')
+			: '';
+		if (selectedConnectorMode === 'subscription') selectedConnectorMode = '';
+		selectedS3Path = node ? String(node.config?.s3_path ?? '') : '';
+		selectedIamRole = node ? String(node.config?.iam_role ?? '') : '';
+		selectedEosMode = node ? String(node.config?.eos_mode ?? 'none') : 'none';
+		selectedMongoDatabase = node ? String(node.config?.database ?? '') : '';
+		selectedCollection = node ? String(node.config?.collection ?? '') : '';
+		selectedFilter = node
+			? String(node.config?.variables ?? node.config?.filter ?? '{}')
+			: '{}';
+		selectedGraphqlSubscription = node
+			? String(node.config?.mode ?? '').toLowerCase() === 'subscription'
+			: false;
+		selectedRedisOperation = node
+			? String(
+					node.config?.redis_operation ??
+						(selectedIsTarget ? 'set' : 'keys')
+				)
+			: 'keys';
+		selectedRedisKey = node ? String(node.config?.key ?? '') : '';
+		selectedRedisPattern = node ? String(node.config?.pattern ?? '*') : '*';
+		selectedEsIndex = node ? String(node.config?.index ?? '') : '';
+		selectedHttpMethod = node
+			? String(node.config?.method ?? (selectedIsTarget ? 'POST' : 'GET'))
+			: 'GET';
+		selectedItemsPath = node ? String(node.config?.items_path ?? '') : '';
+		const pag = node?.config?.pagination as Record<string, unknown> | undefined;
+		selectedPaginationMode = String(pag?.mode ?? 'none');
+		selectedPageParam = String(pag?.page_param ?? 'offset');
+		selectedCursorPath = String(pag?.cursor_path ?? 'next_cursor');
+		selectedMaxPages = String(pag?.max_pages ?? '10');
 		processPopupTab = 'entrants';
 		schemaFields = normalizeFields(node?.config?.fields);
 		fieldMappings = normalizeMappings(node?.config?.mappings);
@@ -612,8 +726,7 @@
 	}
 
 	function extractNamesFromPreview(preview: unknown, format: string, seps: SepKey[]): string[] {
-		if (format === 'csv' || format === 'json' || format === 'jsonl') {
-			if (!preview || typeof preview !== 'object') return [];
+		if (preview && typeof preview === 'object') {
 			const rows = (preview as { rows?: unknown }).rows;
 			if (Array.isArray(rows) && rows.length > 0 && Array.isArray(rows[0])) {
 				return (rows[0] as unknown[]).map((c) => String(c).trim()).filter(Boolean);
@@ -622,6 +735,8 @@
 			if (Array.isArray(fields)) {
 				return fields.map((c) => String(c).trim()).filter(Boolean);
 			}
+		}
+		if (format === 'csv' || format === 'json' || format === 'jsonl') {
 			if (format === 'csv') return [];
 		}
 
@@ -1252,6 +1367,8 @@
 			getOpenFlows().tabs.find((t) => t.id === next.id)?.dirty ??
 			false;
 		cacheFlow(next);
+		void loadWebhook();
+		void loadSchedule();
 	}
 
 	async function loadFlow(id: string) {
@@ -1519,17 +1636,344 @@
 			incomingFields = collectIncomingFields(selectedId);
 		}
 		if (writeIo) pruneMappings();
-		const ioConfig = {
-			connection_id: selectedConnectionId,
-			path: selectedPath.trim(),
-			format: selectedFormat,
-			separators: selectedFormat === 'raw' ? [...selectedSeparators] : undefined,
-			fields: schemaFields.map((f) => ({ name: f.name, type: f.type }))
-		};
+		const selectedConnType = connections.find((c) => c.id === selectedConnectionId)
+			?.connector_type;
+		const isSql =
+			selectedConnType === 'postgresql' ||
+			selectedConnType === 'mysql' ||
+			selectedConnType === 'sqlite' ||
+			selectedConnType === 'sqlserver' ||
+			selectedConnType === 'azure_sql' ||
+			selectedConnType === 'duckdb' ||
+			selectedConnType === 'oracle' ||
+			selectedConnType === 'snowflake' ||
+			selectedConnType === 'bigquery' ||
+			selectedConnType === 'redshift' ||
+			selectedConnType === 'databricks' ||
+			selectedConnType === 'athena';
+		const isMongo = selectedConnType === 'mongodb';
+		const isRedis = selectedConnType === 'redis';
+		const isElastic =
+			selectedConnType === 'elasticsearch' || selectedConnType === 'opensearch';
+		const isHttp = selectedConnType === 'http';
+		const isGraphql = selectedConnType === 'graphql';
+		const isKafka = selectedConnType === 'kafka';
+		const isRabbit = selectedConnType === 'rabbitmq';
+		const isCassandra = selectedConnType === 'cassandra';
+		const isNeo4j = selectedConnType === 'neo4j';
+		const isSaasCrm =
+			selectedConnType === 'salesforce' ||
+			selectedConnType === 'hubspot' ||
+			selectedConnType === 'slack' ||
+			selectedConnType === 'dynamodb' ||
+			selectedConnType === 'gremlin' ||
+			selectedConnType === 'imap' ||
+			selectedConnType === 'smtp';
+		const isStructured =
+			isSql ||
+			isMongo ||
+			isRedis ||
+			isElastic ||
+			isHttp ||
+			isGraphql ||
+			isKafka ||
+			isRabbit ||
+			isCassandra ||
+			isNeo4j ||
+			isSaasCrm;
+		const limitNum = Number(selectedLimit);
+		const fieldsPayload = schemaFields.map((f) => ({ name: f.name, type: f.type }));
+		const ioConfig = isSql
+			? {
+					connection_id: selectedConnectionId,
+					table: selectedTable.trim() || undefined,
+					query:
+						selectedIsSource && selectedQuery.trim()
+							? selectedQuery.trim()
+							: undefined,
+					limit:
+						selectedIsSource && Number.isFinite(limitNum) && limitNum > 0
+							? limitNum
+							: undefined,
+					truncate: selectedIsTarget ? selectedTruncate : undefined,
+					mode: selectedConnectorMode.trim() || undefined,
+					s3_path: selectedS3Path.trim() || undefined,
+					iam_role: selectedIamRole.trim() || undefined,
+					fields: fieldsPayload
+				}
+			: isMongo
+				? {
+						connection_id: selectedConnectionId,
+						database: selectedMongoDatabase.trim() || undefined,
+						collection: selectedCollection.trim() || undefined,
+						filter:
+							selectedIsSource && selectedFilter.trim()
+								? selectedFilter.trim()
+								: undefined,
+						limit:
+							selectedIsSource && Number.isFinite(limitNum) && limitNum > 0
+								? limitNum
+								: undefined,
+						fields: fieldsPayload
+					}
+				: isRedis
+					? {
+							connection_id: selectedConnectionId,
+							redis_operation: selectedRedisOperation,
+							key: selectedRedisKey.trim() || undefined,
+							pattern:
+								selectedRedisOperation === 'keys'
+									? selectedRedisPattern.trim() || '*'
+									: undefined,
+							fields: fieldsPayload
+						}
+					: isElastic
+						? {
+								connection_id: selectedConnectionId,
+								index: selectedEsIndex.trim() || undefined,
+								query:
+									selectedIsSource && selectedQuery.trim()
+										? selectedQuery.trim()
+										: undefined,
+								limit:
+									selectedIsSource && Number.isFinite(limitNum) && limitNum > 0
+										? limitNum
+										: undefined,
+								truncate: selectedIsTarget ? selectedTruncate : undefined,
+								fields: fieldsPayload
+							}
+						: isHttp
+							? {
+									connection_id: selectedConnectionId,
+									path: selectedPath.trim(),
+									method: selectedIsTarget
+										? selectedHttpMethod.trim() || 'POST'
+										: 'GET',
+									items_path:
+										selectedIsSource && selectedItemsPath.trim()
+											? selectedItemsPath.trim()
+											: undefined,
+									limit:
+										selectedIsSource &&
+										Number.isFinite(limitNum) &&
+										limitNum > 0
+											? limitNum
+											: undefined,
+									pagination:
+										selectedIsSource && selectedPaginationMode !== 'none'
+											? {
+													mode: selectedPaginationMode,
+													page_param: selectedPageParam.trim() || undefined,
+													cursor_path: selectedCursorPath.trim() || undefined,
+													max_pages: Number(selectedMaxPages) || 10
+												}
+											: undefined,
+									fields: fieldsPayload
+								}
+							: isGraphql
+								? {
+										connection_id: selectedConnectionId,
+										query: selectedQuery.trim() || undefined,
+										variables:
+											selectedIsSource && selectedFilter.trim()
+												? selectedFilter.trim()
+												: undefined,
+										mode:
+											selectedIsSource && selectedGraphqlSubscription
+												? 'subscription'
+												: undefined,
+										items_path:
+											selectedIsSource && selectedItemsPath.trim()
+												? selectedItemsPath.trim()
+												: undefined,
+										limit:
+											selectedIsSource &&
+											Number.isFinite(limitNum) &&
+											limitNum > 0
+												? limitNum
+												: undefined,
+										fields: fieldsPayload
+									}
+								: isKafka || isRabbit
+									? {
+											connection_id: selectedConnectionId,
+											topic: isKafka
+												? selectedTable.trim() || undefined
+												: undefined,
+											queue: isRabbit
+												? selectedTable.trim() || undefined
+												: undefined,
+											table: selectedTable.trim() || undefined,
+											limit:
+												selectedIsSource &&
+												Number.isFinite(limitNum) &&
+												limitNum > 0
+													? limitNum
+													: undefined,
+											eos_mode:
+												isKafka && selectedEosMode !== 'none'
+													? selectedEosMode
+													: undefined,
+											fields: fieldsPayload
+										}
+									: isSaasCrm
+										? selectedConnType === 'imap'
+											? {
+													connection_id: selectedConnectionId,
+													limit:
+														selectedIsSource &&
+														Number.isFinite(limitNum) &&
+														limitNum > 0
+															? limitNum
+															: undefined,
+													fields: fieldsPayload
+												}
+											: selectedConnType === 'smtp'
+												? {
+														connection_id: selectedConnectionId,
+														from: selectedPath.trim() || undefined,
+														to: selectedTable.trim() || undefined,
+														subject: selectedQuery.trim() || undefined,
+														fields: fieldsPayload
+													}
+												: {
+														connection_id: selectedConnectionId,
+														table: selectedTable.trim() || undefined,
+														object: selectedTable.trim() || undefined,
+														channel: selectedTable.trim() || undefined,
+														query:
+															selectedIsSource && selectedQuery.trim()
+																? selectedQuery.trim()
+																: undefined,
+														mode: selectedConnectorMode.trim() || undefined,
+														limit:
+															selectedIsSource &&
+															Number.isFinite(limitNum) &&
+															limitNum > 0
+																? limitNum
+																: undefined,
+														fields: fieldsPayload
+													}
+									: isCassandra
+										? {
+												connection_id: selectedConnectionId,
+												table: selectedTable.trim() || undefined,
+												query:
+													selectedIsSource && selectedQuery.trim()
+														? selectedQuery.trim()
+														: undefined,
+												limit:
+													selectedIsSource &&
+													Number.isFinite(limitNum) &&
+													limitNum > 0
+														? limitNum
+														: undefined,
+												fields: fieldsPayload
+											}
+										: isNeo4j
+											? {
+													connection_id: selectedConnectionId,
+													query: selectedQuery.trim() || undefined,
+													limit:
+														selectedIsSource &&
+														Number.isFinite(limitNum) &&
+														limitNum > 0
+															? limitNum
+															: undefined,
+													fields: fieldsPayload
+												}
+							: {
+									connection_id: selectedConnectionId,
+									path: selectedPath.trim(),
+									format: selectedFormat,
+									separators:
+										selectedFormat === 'raw' || selectedFormat === 'csv'
+											? [...selectedSeparators]
+											: undefined,
+									sheet: formatNeedsSheet(selectedFormat)
+										? selectedSheets[0]?.trim() ||
+											selectedSheet.trim() ||
+											undefined
+										: undefined,
+									sheets:
+										formatNeedsSheet(selectedFormat) &&
+										selectedSheets.length > 0
+											? [...selectedSheets]
+											: undefined,
+									xml_row_tag:
+										selectedFormat === 'xml'
+											? selectedXmlRowTag.trim() || 'row'
+											: undefined,
+									fixed_widths:
+										selectedFormat === 'fixed' && selectedFixedWidths.trim()
+											? selectedFixedWidths
+													.split(/[,;\s]+/)
+													.map((s) => Number(s.trim()))
+													.filter((n) => Number.isFinite(n) && n > 0)
+											: undefined,
+									html_table_index:
+										selectedFormat === 'html'
+											? Number(selectedHtmlTableIndex) || 0
+											: undefined,
+									fields: fieldsPayload
+								};
 		const processConfig = buildProcessConfig(node.nodeType);
 		const connMode: ConnectionMode = selectedIsTarget ? 'write' : 'read';
+		const prev = { ...(node.config ?? {}) } as Record<string, unknown>;
+		if (isStructured) {
+			if (!isHttp) delete prev.path;
+			delete prev.format;
+			delete prev.separators;
+			delete prev.sheet;
+			delete prev.sheets;
+			delete prev.xml_row_tag;
+			delete prev.fixed_widths;
+			delete prev.html_table_index;
+		}
+		if (!isSql && !isKafka && !isRabbit && !isCassandra) {
+			delete prev.table;
+		}
+		if (!isSql && !isElastic && !isGraphql && !isCassandra && !isNeo4j) {
+			delete prev.query;
+		}
+		if (!isSql && !isElastic) {
+			delete prev.truncate;
+		}
+		if (!isMongo) {
+			delete prev.database;
+			delete prev.collection;
+		}
+		if (!isGraphql) {
+			delete prev.variables;
+		}
+		if (!isMongo && !isGraphql) {
+			delete prev.filter;
+		}
+		if (!isRedis) {
+			delete prev.redis_operation;
+			delete prev.key;
+			delete prev.pattern;
+		}
+		if (!isElastic) {
+			delete prev.index;
+		}
+		if (!isKafka) {
+			delete prev.topic;
+		}
+		if (!isRabbit) {
+			delete prev.queue;
+		}
+		if (!isHttp) {
+			delete prev.method;
+		}
+		if (!isHttp && !isGraphql) {
+			delete prev.items_path;
+		}
+		if (!isStructured) {
+			delete prev.limit;
+		}
 		node.config = cloneConfig({
-			...node.config,
+			...prev,
 			label,
 			...(node.nodeType === 'connection'
 				? {
@@ -1561,7 +2005,11 @@
 							: {})
 		});
 		node.label = label;
-		if (node.nodeType === 'switch' || node.nodeType === 'connection') {
+		if (
+			node.nodeType === 'switch' ||
+			node.nodeType === 'connection' ||
+			node.nodeType === 'source'
+		) {
 			void editor.syncNodePorts(selectedId).then(() => {
 				editor?.refreshNode(selectedId!);
 				recordHistory();
@@ -1569,6 +2017,64 @@
 		} else {
 			editor.refreshNode(selectedId);
 			recordHistory();
+		}
+	}
+
+	function sheetOptsForFormat(format: string): Record<string, unknown> {
+		if (!formatNeedsSheet(format)) return {};
+		return {
+			sheet: selectedSheets[0]?.trim() || selectedSheet.trim() || undefined
+		};
+	}
+
+	async function openSheetPicker() {
+		if (!$environment || !selectedConnectionId || !selectedPath.trim()) {
+			sheetPickerError = 'Choisissez un connecteur et un fichier.';
+			sheetPickerSheets = [];
+			sheetPickerOpen = true;
+			return;
+		}
+		sheetPickerOpen = true;
+		sheetPickerBusy = true;
+		sheetPickerError = null;
+		sheetPickerSheets = [];
+		try {
+			const result = await apiFetch<{ sheets: string[] }>(
+				`/api/environments/${$environment.id}/connections/${selectedConnectionId}/sheets`,
+				{
+					method: 'POST',
+					body: JSON.stringify({ path: selectedPath.trim() })
+				}
+			);
+			sheetPickerSheets = Array.isArray(result.sheets) ? result.sheets : [];
+			if (sheetPickerSheets.length === 0) {
+				sheetPickerError = 'Aucune feuille dans ce fichier.';
+			}
+		} catch (e) {
+			sheetPickerError = e instanceof Error ? e.message : String(e);
+		} finally {
+			sheetPickerBusy = false;
+		}
+	}
+
+	function applySheetSelection(picked: string[]) {
+		const names = normalizeSheetNames(picked);
+		if (names.length === 0) {
+			sheetPickerOpen = false;
+			return;
+		}
+		selectedSheets = names;
+		selectedSheet = names[0] ?? '';
+		const fromPath = formatFromSpreadsheetPath(selectedPath);
+		if (fromPath && selectedFormat !== fromPath) selectedFormat = fromPath;
+		else if (!formatNeedsSheet(selectedFormat)) selectedFormat = fromPath ?? 'xlsx';
+		sheetPickerOpen = false;
+		persistSelectedConfig();
+	}
+
+	function onIoFormatChange() {
+		if (formatNeedsSheet(selectedFormat) && selectedPath.trim() && selectedIsSource) {
+			void openSheetPicker();
 		}
 	}
 
@@ -1808,16 +2314,194 @@
 		persistSelectedConfig();
 	}
 
-	async function loadSchemaFields() {
-		if (!$environment || !selectedConnectionId || !selectedPath.trim()) {
-			schemaFields = [];
-			fieldsError = 'Choisissez un connecteur et un fichier.';
+	function selectedConnType(): string | undefined {
+		return connections.find((c) => c.id === selectedConnectionId)?.connector_type;
+	}
+
+	function isSqlConn(t: string | undefined): boolean {
+		return (
+			t === 'postgresql' ||
+			t === 'mysql' ||
+			t === 'sqlite' ||
+			t === 'sqlserver' ||
+			t === 'azure_sql' ||
+			t === 'duckdb' ||
+			t === 'oracle' ||
+			t === 'snowflake' ||
+			t === 'bigquery' ||
+			t === 'redshift' ||
+			t === 'databricks' ||
+			t === 'athena'
+		);
+	}
+
+	function structuredReadBody(): Record<string, unknown> | null {
+		const t = selectedConnType();
+		const limitNum = Number(selectedLimit);
+		const limit = Number.isFinite(limitNum) && limitNum > 0 ? limitNum : undefined;
+		if (isSqlConn(t)) {
+			return {
+				table: selectedTable.trim() || undefined,
+				query: selectedQuery.trim() || undefined,
+				limit
+			};
+		}
+		if (t === 'mongodb') {
+			return {
+				database: selectedMongoDatabase.trim() || undefined,
+				collection: selectedCollection.trim() || undefined,
+				filter: selectedFilter.trim() || undefined,
+				limit
+			};
+		}
+		if (t === 'redis') {
+			return {
+				redis_operation: selectedRedisOperation,
+				key: selectedRedisKey.trim() || undefined,
+				pattern: selectedRedisPattern.trim() || undefined
+			};
+		}
+		if (t === 'elasticsearch' || t === 'opensearch') {
+			return {
+				index: selectedEsIndex.trim() || undefined,
+				query: selectedQuery.trim() || undefined,
+				limit
+			};
+		}
+		if (t === 'http') {
+			return {
+				path: selectedPath.trim() || undefined,
+				items_path: selectedItemsPath.trim() || undefined,
+				limit
+			};
+		}
+		if (t === 'graphql') {
+			return {
+				query: selectedQuery.trim() || undefined,
+				variables: selectedFilter.trim() || undefined,
+				items_path: selectedItemsPath.trim() || undefined,
+				mode: selectedGraphqlSubscription ? 'subscription' : undefined,
+				limit
+			};
+		}
+		if (t === 'kafka') {
+			return {
+				topic: selectedTable.trim() || undefined,
+				max_messages: limit,
+				limit
+			};
+		}
+		if (t === 'rabbitmq') {
+			return {
+				queue: selectedTable.trim() || undefined,
+				max_messages: limit,
+				limit
+			};
+		}
+		if (t === 'cassandra') {
+			return {
+				table: selectedTable.trim() || undefined,
+				query: selectedQuery.trim() || undefined,
+				limit
+			};
+		}
+		if (t === 'neo4j') {
+			return {
+				query: selectedQuery.trim() || undefined,
+				limit
+			};
+		}
+		if (t === 'imap') {
+			return { limit };
+		}
+		return null;
+	}
+
+	function canLoadStructuredSchema(t: string | undefined): boolean {
+		if (isSqlConn(t)) return !!(selectedTable.trim() || selectedQuery.trim());
+		if (t === 'mongodb') return !!selectedCollection.trim();
+		if (t === 'redis') {
+			return selectedRedisOperation === 'keys' || !!selectedRedisKey.trim();
+		}
+		if (t === 'elasticsearch' || t === 'opensearch') return !!selectedEsIndex.trim();
+		if (t === 'http') return !!selectedPath.trim();
+		if (t === 'graphql' || t === 'neo4j') return !!selectedQuery.trim();
+		if (t === 'kafka' || t === 'rabbitmq') return !!selectedTable.trim();
+		if (t === 'cassandra') return !!(selectedTable.trim() || selectedQuery.trim());
+		if (t === 'imap') return true;
+		if (t === 'smtp') return !!(selectedPath.trim() && selectedTable.trim());
+		return false;
+	}
+
+	function namesFromGraphqlIntrospectPreview(preview: unknown): string[] {
+		const rows = (preview as { rows?: unknown[] })?.rows;
+		if (!Array.isArray(rows) || rows.length < 2 || !Array.isArray(rows[0])) return [];
+		const hdr = (rows[0] as unknown[]).map((c) => String(c));
+		const typeI = hdr.indexOf('type');
+		const fieldI = hdr.indexOf('field');
+		if (fieldI < 0) return [];
+		const names: string[] = [];
+		for (let i = 1; i < rows.length; i++) {
+			const row = rows[i];
+			if (!Array.isArray(row)) continue;
+			const type = typeI >= 0 ? String(row[typeI] ?? '').trim() : '';
+			const field = String(row[fieldI] ?? '').trim();
+			if (!field) continue;
+			names.push(type ? `${type}.${field}` : field);
+		}
+		return [...new Set(names)];
+	}
+
+	async function graphqlIntrospect() {
+		if (!$environment || !selectedConnectionId) {
+			fieldsError = 'Choisissez un connecteur GraphQL.';
 			return;
 		}
-		const allowed = ['csv', 'raw', 'json', 'jsonl'];
-		if (!allowed.includes(selectedFormat)) {
+		if (selectedConnType() !== 'graphql') return;
+		fieldsBusy = true;
+		fieldsError = null;
+		try {
+			const result = await apiFetch<ConnectionReadResult>(
+				`/api/environments/${$environment.id}/connections/${selectedConnectionId}/read`,
+				{
+					method: 'POST',
+					body: JSON.stringify({
+						operation: 'introspect',
+						query: '__introspect__'
+					})
+				}
+			);
+			if (!result.ok) {
+				schemaFields = [];
+				fieldsError = result.message;
+				return;
+			}
+			const names = namesFromGraphqlIntrospectPreview(result.preview);
+			schemaFields = mergeFieldTypes(names, schemaFields);
+			if (schemaFields.length === 0) {
+				fieldsError = 'Introspection : aucun champ détecté.';
+			}
+			persistSelectedConfig();
+		} catch (e) {
 			schemaFields = [];
-			fieldsError = 'Format non supporté pour la lecture du schéma.';
+			fieldsError = e instanceof Error ? e.message : String(e);
+		} finally {
+			fieldsBusy = false;
+		}
+	}
+
+	async function loadSchemaFields() {
+		const t = selectedConnType();
+		const structured = structuredReadBody();
+		if (
+			!$environment ||
+			!selectedConnectionId ||
+			(structured ? !canLoadStructuredSchema(t) : !selectedPath.trim())
+		) {
+			schemaFields = [];
+			fieldsError = structured
+				? 'Choisissez un connecteur et les paramètres de lecture.'
+				: 'Choisissez un connecteur et un fichier.';
 			return;
 		}
 		fieldsBusy = true;
@@ -1828,10 +2512,24 @@
 				`/api/environments/${$environment.id}/connections/${selectedConnectionId}/read`,
 				{
 					method: 'POST',
-					body: JSON.stringify({
-						path: selectedPath.trim(),
-						format
-					})
+					body: JSON.stringify(
+						structured ?? {
+							path: selectedPath.trim(),
+							format,
+							...sheetOptsForFormat(format),
+							xml_row_tag:
+								format === 'xml' ? selectedXmlRowTag.trim() || 'row' : undefined,
+							fixed_widths:
+								format === 'fixed' && selectedFixedWidths.trim()
+									? selectedFixedWidths
+											.split(/[,;\s]+/)
+											.map((s) => Number(s.trim()))
+											.filter((n) => Number.isFinite(n) && n > 0)
+									: undefined,
+							html_table_index:
+								format === 'html' ? Number(selectedHtmlTableIndex) || 0 : undefined
+						}
+					)
 				}
 			);
 			if (!result.ok) {
@@ -1839,7 +2537,11 @@
 				fieldsError = result.message;
 				return;
 			}
-			const names = extractNamesFromPreview(result.preview, format, selectedSeparators);
+			const names = extractNamesFromPreview(
+				result.preview,
+				structured ? 'json' : format,
+				selectedSeparators
+			);
 			schemaFields = mergeFieldTypes(names, schemaFields);
 			if (schemaFields.length === 0) {
 				fieldsError = 'Aucun champ détecté dans l’en-tête.';
@@ -1942,8 +2644,15 @@
 		try {
 			persistSelectedConfig();
 			if (selectedIsSource) {
-				if (!selectedConnectionId || !selectedPath.trim()) {
-					testError = 'Choisissez un connecteur et un chemin (onglet Connexion).';
+				const structured = structuredReadBody();
+				const t = selectedConnType();
+				if (
+					!selectedConnectionId ||
+					(structured ? !canLoadStructuredSchema(t) : !selectedPath.trim())
+				) {
+					testError = structured
+						? 'Choisissez un connecteur et les paramètres (onglet Connexion).'
+						: 'Choisissez un connecteur et un chemin (onglet Connexion).';
 					return;
 				}
 				const format = selectedFormat;
@@ -1951,14 +2660,39 @@
 					`/api/environments/${$environment.id}/connections/${selectedConnectionId}/read`,
 					{
 						method: 'POST',
-						body: JSON.stringify({ path: selectedPath.trim(), format })
+						body: JSON.stringify(
+							structured ?? {
+								path: selectedPath.trim(),
+								format,
+								...sheetOptsForFormat(format),
+								xml_row_tag:
+									format === 'xml'
+										? selectedXmlRowTag.trim() || 'row'
+										: undefined,
+								fixed_widths:
+									format === 'fixed' && selectedFixedWidths.trim()
+										? selectedFixedWidths
+												.split(/[,;\s]+/)
+												.map((s) => Number(s.trim()))
+												.filter((n) => Number.isFinite(n) && n > 0)
+										: undefined,
+								html_table_index:
+									format === 'html'
+										? Number(selectedHtmlTableIndex) || 0
+										: undefined
+							}
+						)
 					}
 				);
 				if (!result.ok) {
 					testError = result.message;
 					return;
 				}
-				const rows = parseRowsFromPreview(result.preview, format, selectedSeparators);
+				const rows = parseRowsFromPreview(
+					result.preview,
+					structured ? 'json' : format,
+					selectedSeparators
+				);
 				const fields = rows[0] ?? [];
 				const body = rows.slice(1, 1 + previewLimit);
 				testTable =
@@ -1982,8 +2716,129 @@
 				const srcPath = String(source?.config?.path ?? '');
 				const srcFormat = String(source?.config?.format ?? 'csv');
 				const srcSeps = normalizeSeparators(source?.config?.separators);
-				if (!srcConn || !srcPath) {
-					testError = 'La source reliée n’a pas de connexion/chemin.';
+				const srcConnType = connections.find((c) => c.id === srcConn)?.connector_type;
+				const srcCfg = source?.config ?? {};
+				const srcStructuredBody = (): Record<string, unknown> | null => {
+					if (
+						srcConnType === 'postgresql' ||
+						srcConnType === 'mysql' ||
+						srcConnType === 'sqlite' ||
+						srcConnType === 'sqlserver' ||
+						srcConnType === 'duckdb' ||
+						srcConnType === 'oracle' ||
+						srcConnType === 'snowflake' ||
+						srcConnType === 'bigquery'
+					) {
+						return {
+							table: String(srcCfg.table ?? '').trim() || undefined,
+							query: String(srcCfg.query ?? '').trim() || undefined,
+							limit: srcCfg.limit != null ? Number(srcCfg.limit) : undefined
+						};
+					}
+					if (srcConnType === 'mongodb') {
+						return {
+							database: String(srcCfg.database ?? '').trim() || undefined,
+							collection: String(srcCfg.collection ?? '').trim() || undefined,
+							filter: String(srcCfg.filter ?? '').trim() || undefined,
+							limit: srcCfg.limit != null ? Number(srcCfg.limit) : undefined
+						};
+					}
+					if (srcConnType === 'redis') {
+						return {
+							redis_operation: String(srcCfg.redis_operation ?? 'keys'),
+							key: String(srcCfg.key ?? '').trim() || undefined,
+							pattern: String(srcCfg.pattern ?? '*').trim() || undefined
+						};
+					}
+					if (srcConnType === 'elasticsearch' || srcConnType === 'opensearch') {
+						return {
+							index: String(srcCfg.index ?? '').trim() || undefined,
+							query: String(srcCfg.query ?? '').trim() || undefined,
+							limit: srcCfg.limit != null ? Number(srcCfg.limit) : undefined
+						};
+					}
+					if (srcConnType === 'http') {
+						return {
+							path: String(srcCfg.path ?? '').trim() || undefined,
+							items_path: String(srcCfg.items_path ?? '').trim() || undefined,
+							limit: srcCfg.limit != null ? Number(srcCfg.limit) : undefined
+						};
+					}
+					if (srcConnType === 'graphql') {
+						return {
+							query: String(srcCfg.query ?? '').trim() || undefined,
+							variables: String(srcCfg.variables ?? srcCfg.filter ?? '').trim() || undefined,
+							items_path: String(srcCfg.items_path ?? '').trim() || undefined,
+							mode:
+								String(srcCfg.mode ?? '').toLowerCase() === 'subscription'
+									? 'subscription'
+									: undefined,
+							limit: srcCfg.limit != null ? Number(srcCfg.limit) : undefined
+						};
+					}
+					if (srcConnType === 'kafka') {
+						return {
+							topic: String(srcCfg.topic ?? srcCfg.table ?? '').trim() || undefined,
+							limit: srcCfg.limit != null ? Number(srcCfg.limit) : undefined
+						};
+					}
+					if (srcConnType === 'rabbitmq') {
+						return {
+							queue: String(srcCfg.queue ?? srcCfg.table ?? '').trim() || undefined,
+							limit: srcCfg.limit != null ? Number(srcCfg.limit) : undefined
+						};
+					}
+					if (srcConnType === 'cassandra') {
+						return {
+							table: String(srcCfg.table ?? '').trim() || undefined,
+							query: String(srcCfg.query ?? '').trim() || undefined,
+							limit: srcCfg.limit != null ? Number(srcCfg.limit) : undefined
+						};
+					}
+					if (srcConnType === 'neo4j') {
+						return {
+							query: String(srcCfg.query ?? '').trim() || undefined,
+							limit: srcCfg.limit != null ? Number(srcCfg.limit) : undefined
+						};
+					}
+					return null;
+				};
+				const srcBody = srcStructuredBody();
+				const srcOk =
+					srcConn &&
+					(srcBody
+						? srcConnType === 'postgresql' ||
+							srcConnType === 'mysql' ||
+							srcConnType === 'sqlite' ||
+							srcConnType === 'sqlserver' ||
+							srcConnType === 'duckdb' ||
+							srcConnType === 'oracle' ||
+							srcConnType === 'snowflake' ||
+							srcConnType === 'bigquery'
+							? !!(srcBody.table || srcBody.query)
+							: srcConnType === 'mongodb'
+								? !!srcBody.collection
+								: srcConnType === 'redis'
+									? true
+									: srcConnType === 'elasticsearch' ||
+										  srcConnType === 'opensearch'
+										? !!srcBody.index
+										: srcConnType === 'http'
+											? !!srcBody.path
+											: srcConnType === 'graphql' || srcConnType === 'neo4j'
+												? !!srcBody.query
+												: srcConnType === 'kafka'
+													? !!srcBody.topic
+													: srcConnType === 'rabbitmq'
+														? !!srcBody.queue
+														: srcConnType === 'cassandra'
+															? !!(srcBody.table || srcBody.query)
+															: false
+						: !!srcPath);
+				if (!srcOk) {
+					testError = srcBody
+						? 'La source reliée n’a pas de paramètres de lecture.'
+						: 'La source reliée n’a pas de connexion/chemin.';
 					return;
 				}
 				if (fieldMappings.length === 0) {
@@ -1994,17 +2849,32 @@
 					`/api/environments/${$environment.id}/connections/${srcConn}/read`,
 					{
 						method: 'POST',
-						body: JSON.stringify({
-							path: srcPath,
-							format: srcFormat
-						})
+						body: JSON.stringify(
+							srcBody ?? {
+								path: srcPath,
+								format: srcFormat,
+								sheet: formatNeedsSheet(srcFormat)
+									? String(srcCfg.sheet ?? '').trim() || undefined
+									: undefined,
+								xml_row_tag:
+									srcFormat === 'xml'
+										? String(srcCfg.xml_row_tag ?? 'row').trim() || 'row'
+										: undefined,
+								fixed_widths: srcCfg.fixed_widths,
+								html_table_index: srcCfg.html_table_index
+							}
+						)
 					}
 				);
 				if (!result.ok) {
 					testError = result.message;
 					return;
 				}
-				const rows = parseRowsFromPreview(result.preview, srcFormat, srcSeps);
+				const rows = parseRowsFromPreview(
+					result.preview,
+					srcBody ? 'json' : srcFormat,
+					srcSeps
+				);
 				if (rows.length === 0) {
 					testError = 'Aucune donnée lue depuis la source.';
 					return;
@@ -2170,10 +3040,142 @@
 				body: JSON.stringify(flow.published ? {} : { message: '' })
 			});
 			cacheFlow(flow);
+			if (flow.published) {
+				await loadWebhook();
+				await loadSchedule();
+			} else {
+				webhookInfo = null;
+				webhookSecretOnce = null;
+				scheduleInfo = null;
+			}
 		} catch (e) {
 			error = e instanceof Error ? e.message : String(e);
 		} finally {
 			publishing = false;
+		}
+	}
+
+	async function loadWebhook() {
+		if (!flow || !$environment || !flow.published) {
+			webhookInfo = null;
+			return;
+		}
+		try {
+			const res = await apiFetch<{ webhook: typeof webhookInfo }>(
+				`/api/environments/${$environment.id}/flows/${flow.id}/webhook`
+			);
+			webhookInfo = res.webhook;
+		} catch {
+			webhookInfo = null;
+		}
+	}
+
+	async function createOrRotateWebhook() {
+		if (!flow || !$environment) return;
+		webhookBusy = true;
+		error = null;
+		webhookSecretOnce = null;
+		try {
+			const res = await apiFetch<{
+				id: string;
+				url_path: string;
+				secret: string;
+				auth_mode?: string;
+			}>(`/api/environments/${$environment.id}/webhooks`, {
+				method: 'POST',
+				body: JSON.stringify({ flow_id: flow.id, auth_mode: webhookAuthMode })
+			});
+			webhookSecretOnce = res.secret;
+			webhookInfo = {
+				id: res.id,
+				enabled: true,
+				url_path: res.url_path,
+				auth_mode: res.auth_mode ?? webhookAuthMode
+			};
+		} catch (e) {
+			error = e instanceof Error ? e.message : String(e);
+		} finally {
+			webhookBusy = false;
+		}
+	}
+
+	async function revokeWebhook() {
+		if (!flow || !$environment) return;
+		webhookBusy = true;
+		error = null;
+		try {
+			await apiFetch(`/api/environments/${$environment.id}/flows/${flow.id}/webhook`, {
+				method: 'DELETE'
+			});
+			webhookInfo = null;
+			webhookSecretOnce = null;
+		} catch (e) {
+			error = e instanceof Error ? e.message : String(e);
+		} finally {
+			webhookBusy = false;
+		}
+	}
+
+	async function loadSchedule() {
+		if (!flow || !$environment || !flow.published) {
+			scheduleInfo = null;
+			return;
+		}
+		try {
+			const res = await apiFetch<{ schedule: typeof scheduleInfo }>(
+				`/api/environments/${$environment.id}/flows/${flow.id}/schedule`
+			);
+			scheduleInfo = res.schedule;
+			if (res.schedule?.cron_expr) scheduleCron = res.schedule.cron_expr;
+		} catch {
+			scheduleInfo = null;
+		}
+	}
+
+	async function upsertSchedule() {
+		if (!flow || !$environment) return;
+		scheduleBusy = true;
+		error = null;
+		try {
+			const res = await apiFetch<{
+				id: string;
+				cron_expr: string;
+				enabled: boolean;
+				next_run_at?: string;
+			}>(`/api/environments/${$environment.id}/schedules`, {
+				method: 'POST',
+				body: JSON.stringify({
+					flow_id: flow.id,
+					cron_expr: scheduleCron.trim(),
+					enabled: true
+				})
+			});
+			scheduleInfo = {
+				id: res.id,
+				cron_expr: res.cron_expr,
+				enabled: res.enabled,
+				next_run_at: res.next_run_at
+			};
+		} catch (e) {
+			error = e instanceof Error ? e.message : String(e);
+		} finally {
+			scheduleBusy = false;
+		}
+	}
+
+	async function revokeSchedule() {
+		if (!flow || !$environment) return;
+		scheduleBusy = true;
+		error = null;
+		try {
+			await apiFetch(`/api/environments/${$environment.id}/flows/${flow.id}/schedule`, {
+				method: 'DELETE'
+			});
+			scheduleInfo = null;
+		} catch (e) {
+			error = e instanceof Error ? e.message : String(e);
+		} finally {
+			scheduleBusy = false;
 		}
 	}
 
@@ -2465,6 +3467,66 @@
 							? `Publié v${flow.published_version ?? ''}`
 							: 'Publier'}
 				</button>
+				{#if flow?.published}
+					<select
+						class="cron-input"
+						bind:value={webhookAuthMode}
+						title="Auth webhook"
+						aria-label="Mode auth webhook"
+					>
+						<option value="secret">secret</option>
+						<option value="hmac">hmac</option>
+					</select>
+					<button
+						type="button"
+						class="ghost"
+						disabled={webhookBusy}
+						title="Webhook inbound (FT-34/45)"
+						onclick={() => void createOrRotateWebhook()}
+					>
+						{webhookBusy
+							? '…'
+							: webhookInfo
+								? 'Régénérer webhook'
+								: 'Créer webhook'}
+					</button>
+					{#if webhookInfo}
+						<button
+							type="button"
+							class="ghost danger-text"
+							disabled={webhookBusy}
+							onclick={() => void revokeWebhook()}
+						>
+							Révoquer webhook
+						</button>
+					{/if}
+					<input
+						class="cron-input"
+						type="text"
+						bind:value={scheduleCron}
+						placeholder="*/15 * * * *"
+						title="Expression cron (UTC)"
+						aria-label="Expression cron"
+					/>
+					<button
+						type="button"
+						class="ghost"
+						disabled={scheduleBusy}
+						onclick={() => void upsertSchedule()}
+					>
+						{scheduleBusy ? '…' : scheduleInfo ? 'Maj planif' : 'Planifier'}
+					</button>
+					{#if scheduleInfo}
+						<button
+							type="button"
+							class="ghost danger-text"
+							disabled={scheduleBusy}
+							onclick={() => void revokeSchedule()}
+						>
+							Révoquer planif
+						</button>
+					{/if}
+				{/if}
 				<button
 					type="button"
 					class="icon-btn"
@@ -2555,6 +3617,33 @@
 			{/if}
 			{#if error}
 				<p class="banner-error" role="alert">{error}</p>
+			{/if}
+			{#if webhookSecretOnce}
+				<p class="banner-ok" role="status">
+					Secret webhook (une seule fois) :
+					<code>{webhookSecretOnce}</code>
+					— URL : <code>{webhookInfo?.url_path ?? ''}</code>
+					<button type="button" class="ghost" onclick={() => (webhookSecretOnce = null)}
+						>OK</button
+					>
+				</p>
+			{:else if webhookInfo}
+				<p class="banner-ok" role="status">
+					Webhook ({webhookInfo.auth_mode ?? 'secret'}) : <code>{webhookInfo.url_path}</code>
+					{#if (webhookInfo.auth_mode ?? 'secret') === 'hmac'}
+						(header <code>X-BorderFlow-Signature</code> HMAC-SHA256)
+					{:else}
+						(header <code>X-BorderFlow-Secret</code>)
+					{/if}
+				</p>
+			{/if}
+			{#if scheduleInfo}
+				<p class="banner-ok" role="status">
+					Planif : <code>{scheduleInfo.cron_expr}</code>
+					{#if scheduleInfo.next_run_at}
+						— prochain : <code>{scheduleInfo.next_run_at}</code>
+					{/if}
+				</p>
 			{/if}
 
 		{#if (busy || hydrating) && !flow}
@@ -2649,6 +3738,33 @@
 								bind:path={selectedPath}
 								bind:format={selectedFormat}
 								bind:separators={selectedSeparators}
+								bind:sheet={selectedSheet}
+								bind:sheets={selectedSheets}
+								bind:xmlRowTag={selectedXmlRowTag}
+								bind:fixedWidths={selectedFixedWidths}
+								bind:htmlTableIndex={selectedHtmlTableIndex}
+								bind:table={selectedTable}
+								bind:query={selectedQuery}
+								bind:limit={selectedLimit}
+								bind:truncate={selectedTruncate}
+								bind:connectorMode={selectedConnectorMode}
+								bind:s3Path={selectedS3Path}
+								bind:iamRole={selectedIamRole}
+								bind:eosMode={selectedEosMode}
+								bind:mongoDatabase={selectedMongoDatabase}
+								bind:collection={selectedCollection}
+								bind:filter={selectedFilter}
+								bind:graphqlSubscription={selectedGraphqlSubscription}
+								bind:redisOperation={selectedRedisOperation}
+								bind:redisKey={selectedRedisKey}
+								bind:redisPattern={selectedRedisPattern}
+								bind:esIndex={selectedEsIndex}
+								bind:httpMethod={selectedHttpMethod}
+								bind:itemsPath={selectedItemsPath}
+								bind:paginationMode={selectedPaginationMode}
+								bind:pageParam={selectedPageParam}
+								bind:cursorPath={selectedCursorPath}
+								bind:maxPages={selectedMaxPages}
 								bind:schemaFields
 								{incomingFields}
 								bind:fieldMappings
@@ -2659,7 +3775,10 @@
 								onModeChange={(m) => void onConnectionModeChange(m)}
 								onCreateConnection={() => (createDialogOpen = true)}
 								onBrowsePath={() => (pathBrowserOpen = true)}
+								onPickSheets={() => void openSheetPicker()}
+								onFormatChange={onIoFormatChange}
 								onLoadFields={loadSchemaFields}
+								onGraphqlIntrospect={graphqlIntrospect}
 								onAddField={addSchemaField}
 								onUpdateField={updateSchemaField}
 								onRemoveField={removeSchemaField}
@@ -3103,9 +4222,23 @@
 		onselect={(p) => {
 			selectedPath = p;
 			schemaFields = [];
+			const fromPath = formatFromSpreadsheetPath(p);
+			if (fromPath) selectedFormat = fromPath;
 			persistSelectedConfig();
+			if (pathLooksSpreadsheet(p) && selectedIsSource) {
+				void openSheetPicker();
+			}
 		}}
 		onclose={() => (pathBrowserOpen = false)}
+	/>
+	<SheetPickerDialog
+		open={sheetPickerOpen}
+		sheets={sheetPickerSheets}
+		selected={selectedSheets.length ? selectedSheets : selectedSheet ? [selectedSheet] : []}
+		busy={sheetPickerBusy}
+		error={sheetPickerError}
+		onconfirm={applySheetSelection}
+		oncancel={() => (sheetPickerOpen = false)}
 	/>
 {/if}
 
@@ -3228,6 +4361,33 @@
 		padding: 0.55rem 1.25rem;
 		background: color-mix(in srgb, var(--danger) 12%, white);
 		color: var(--danger);
+	}
+
+	.banner-ok {
+		margin: 0;
+		padding: 0.55rem 1.25rem;
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.5rem 0.75rem;
+		background: color-mix(in srgb, var(--ok, #15803d) 10%, white);
+		color: var(--ink);
+		font-size: 0.9rem;
+	}
+
+	.banner-ok code {
+		font-size: 0.85em;
+		word-break: break-all;
+	}
+
+	.cron-input {
+		width: 8.5rem;
+		font: inherit;
+		font-size: 0.85rem;
+		padding: 0.35rem 0.5rem;
+		border: 1px solid var(--line);
+		border-radius: 8px;
+		background: #fff;
 	}
 
 	.banner-warn {

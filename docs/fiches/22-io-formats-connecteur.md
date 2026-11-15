@@ -1,22 +1,28 @@
 # FT-22 — Formats I/O selon connecteur
 
-- Statut: ready — **v0 livré**
+- Statut: ready — **v2 livré** (vague métier fichier)
 - Owner: Frontend + Backend (connectors)
 - Liens : [FT-18](18-studio-module-ux-pass.md), [FT-06](06-nodes-connectors.md),
-  [FT-03](03-connections-secrets.md)
+  [FT-03](03-connections-secrets.md),
+  [catalogue](../catalogue-connecteurs-formats.md)
 
-## État livré (v0)
+## État livré
 
 | Attendu fiche | Réalité |
 |---------------|---------|
 | Manifest formats / connecteur | `frontend/src/lib/editor/formats.ts` |
 | UI dynamique | `IoPanel` : formats après choix connecteur ; masqués sinon |
 | csv / json / jsonl / raw | Parse + encode runner ; preview connectors |
+| **xlsx / xml / parquet** | Parse + encode + preview (v1) |
+| **tsv / yaml / toml / ini / md / fixed** | Parse + encode (v2) |
+| **xls / ods / html** | Lecture seule (v2) |
 | Séparateurs | UI pour `csv` et `raw` seulement |
+| Options | `sheet`/`sheets`, `xml_row_tag`, `fixed_widths`, `html_table_index` |
+| Multi-feuilles | xlsx / xls / ods : picker ; ≥2 → ports `sheet_i` |
 | Reset format | Changement connecteur incompatible → premier format + clear schéma |
 
-**Reste** : code erreur `E_IO` (campagne couvre déjà `E_IO` scénario)
-unifié (aujourd’hui `BadRequest`) ; Excel/Parquet/XML hors slice.
+**Reste hors slice** : `E_IO` unifié ; écriture `xls`/`ods`/`html` ; compression ;
+nouveaux connecteurs (S3, SQL…) ; Avro/ORC/PDF.
 
 ## Objectif
 
@@ -28,35 +34,38 @@ sélectionné — sans placeholder trompeur ni liste figée CSV-only.
 **In**
 
 - Catalogue formats par `connector_type` (`file` / `ftp` / `sftp`)
-- UI Source/Cible : options dynamiques
-- Options séparateurs seulement si le format les requiert
-- Lecture / écriture runner + test / Lire schéma pour les 4 formats v0
+- UI Source/Cible : options dynamiques ; formats lecture seule masqués en écriture
+- Lecture / écriture runner + test / Lire schéma
+- Vague A métier : tsv, yaml, toml, ini, md, fixed, html (S), xls/ods (S)
 
 **Out**
 
-- Excel / Parquet / XML
+- Compression (`gzip`/`zip`…)
+- Avro / ORC / feather / PDF / EDI
+- Nouveaux connecteurs transport (S3, GCS…)
 - Nœud Connexion unique (reste FT-06)
 
 ## Concepts & modèle de données
 
 ### Manifest formats
 
-```ts
-type FormatId = 'csv' | 'json' | 'jsonl' | 'raw';
-
-const FORMATS_BY_CONNECTOR: Record<string, FormatId[]> = {
-  file: ['csv', 'json', 'jsonl', 'raw'],
-  ftp: ['csv', 'json', 'jsonl', 'raw'],
-  sftp: ['csv', 'json', 'jsonl', 'raw']
-};
-```
+Voir `formats.ts` — famille fichier complète v2.
 
 | Format | Options UI | Notes runner |
 |--------|------------|--------------|
 | `csv` | séparateurs | header + rows |
-| `json` | — | array d’objets ou objet unique |
-| `jsonl` | — | une ligne JSON / row |
+| `tsv` | — | tab forcé |
+| `json` / `jsonl` | — | objets |
 | `raw` | séparateurs | split texte |
+| `xlsx` | `sheet` / `sheets` | S/C ; multi → `sheet_i` |
+| `xls` / `ods` | `sheet` / `sheets` | lecture seule (calamine) |
+| `xml` | `xml_row_tag` | |
+| `yaml` / `toml` | — | toml écrit via `[[items]]` |
+| `ini` | — | sections → lignes |
+| `md` | — | 1ʳᵉ table GFM |
+| `fixed` | `fixed_widths` | ex. `10,20,15` |
+| `html` | `html_table_index` | lecture seule |
+| `parquet` | — | colonnes → strings |
 
 ### Config I/O
 
@@ -64,36 +73,40 @@ const FORMATS_BY_CONNECTOR: Record<string, FormatId[]> = {
 {
   "connection_id": "…",
   "path": "…",
-  "format": "csv|json|jsonl|raw",
+  "format": "csv|tsv|…",
   "separators": ["semicolon", "newline"],
+  "sheet": "Feuille1",
+  "sheets": ["clients", "commandes"],
+  "xml_row_tag": "row",
+  "fixed_widths": [10, 20, 15],
+  "html_table_index": 0,
   "fields": [{ "name": "…", "type": "string" }]
 }
 ```
 
 ## Contrats (API REST / gRPC / events UI)
 
-- `parse_tabular` / `encode_tabular` (runner) + `preview_bytes` (connectors)
-- Erreur parse JSON invalide → `BadRequest` (alias produit `E_IO` à unifier plus tard)
-- Test nœud / Lire schéma : preview selon format
+- `parse_tabular` / `encode_tabular` / `preview_tabular` / `list_xlsx_sheets`
+- `POST .../connections/{id}/sheets` `{ path }` → `{ sheets: string[] }`
+- Erreur parse invalide → `BadRequest`
 
 ## Critères d’acceptation
 
-- [x] Sans connecteur : pas de chemin ; formats non proposés
-- [x] Avec connecteur file/ftp/sftp : liste csv, json, jsonl, raw
-- [x] Round-trip campagne : lire csv → écrire jsonl (ou json) réussi (`P3 csv→jsonl`, 2026-11-13)
-- [x] Format `raw` : UI séparateurs
-- [x] Changement de connecteur incompatible reset le format
-- [x] Test unitaire API : cas json / jsonl (`json_roundtrip_headers`)
-- [x] JSON invalide / illisible → erreur explicite (pas de succès)
+- [x] file/ftp/sftp : formats v0 + v1 + vague A
+- [x] Round-trip unitaire tsv / yaml / toml / ini / md / fixed
+- [x] html lecture table ; xls/ods/html écriture refusée clairement
+- [x] UI : largeurs / index table / feuilles selon format
+- [x] Multi-feuilles xlsx/xls/ods
+- [x] Tests `cargo test -p borderflow-api tabular::`
 
 ## Décisions figées
 
-- v0 = 4 formats pour file/ftp/sftp
-- Excel / Parquet / XML = hors slice
-- Manifest front (`formats.ts`) ; miroir comportement API dans runner/connectors
+- v0 texte → v1 xlsx/xml/parquet → **v2 vague métier A**
+- Modèle tabulaire inchangé : ligne 0 = headers
+- Compression et analytique (avro…) = slices suivantes
 
 ## Références
 
-- `formats.ts`, `IoPanel.svelte`
-- `api/src/runner.rs` (`parse_tabular` / `encode_tabular`)
-- `api/src/connectors/mod.rs` (`preview_bytes`)
+- `formats.ts`, `IoPanel.svelte`, `SheetPickerDialog.svelte`
+- `api/src/tabular.rs`
+- `docs/recherche-formats-io.md` vague A

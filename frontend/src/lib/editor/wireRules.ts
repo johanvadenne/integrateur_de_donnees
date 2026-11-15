@@ -47,7 +47,11 @@ export function rejectWireMessage(
 	const inPort = String(link.targetInput ?? '');
 	if (outPort && !source.outputs[outPort]) return 'Port de sortie inconnu';
 	if (inPort && !target.inputs[inPort]) return 'Port d’entrée inconnu';
-	if ((source.nodeType === 'switch' || source.nodeType === 'if_else') && outPort) {
+	const multiOut =
+		source.nodeType === 'switch' ||
+		source.nodeType === 'if_else' ||
+		/^sheet_\d+$/.test(outPort);
+	if (multiOut && outPort) {
 		const busy = existing.some((c) => c.source === source.id && c.sourceOutput === outPort);
 		if (busy) return `Port « ${outPort} » déjà relié`;
 	}

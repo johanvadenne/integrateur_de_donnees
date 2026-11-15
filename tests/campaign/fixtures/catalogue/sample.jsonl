@@ -1,0 +1,3 @@
+{"id":"1","nom":"Alice","email":"alice@ex.com","ville":"Paris","pays":"FR","actif":"true"}
+{"id":"2","nom":"Bob","email":"bob@ex.com","ville":"Lyon","pays":"FR","actif":"false"}
+{"id":"3","nom":"Carla","email":"carla@ex.com","ville":"Berlin","pays":"DE","actif":"true"}

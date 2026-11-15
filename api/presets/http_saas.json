@@ -1,0 +1,49 @@
+[
+  {
+    "slug": "jsonplaceholder",
+    "label": "JSONPlaceholder (démo)",
+    "base_url": "https://jsonplaceholder.typicode.com",
+    "auth": "none",
+    "test_path": "/posts/1",
+    "example_paths": ["/posts", "/users", "/todos"]
+  },
+  {
+    "slug": "httpbin",
+    "label": "httpbin",
+    "base_url": "https://httpbin.org",
+    "auth": "none",
+    "test_path": "/get",
+    "example_paths": ["/get", "/post", "/status/200"]
+  },
+  {
+    "slug": "github_api",
+    "label": "GitHub API",
+    "base_url": "https://api.github.com",
+    "auth": "bearer",
+    "test_path": "/user",
+    "example_paths": ["/user", "/repos/{owner}/{repo}/issues"]
+  },
+  {
+    "slug": "slack_api",
+    "label": "Slack Web API",
+    "base_url": "https://slack.com/api",
+    "auth": "bearer",
+    "test_path": "/auth.test",
+    "example_paths": ["/conversations.list", "/chat.postMessage"]
+  },
+  {
+    "slug": "google_sheets",
+    "label": "Google Sheets API v4",
+    "base_url": "https://sheets.googleapis.com/v4",
+    "auth": "oauth2",
+    "oauth_scopes": [
+      "https://www.googleapis.com/auth/spreadsheets"
+    ],
+    "test_path": "/spreadsheets",
+    "example_paths": [
+      "/spreadsheets/{spreadsheetId}/values/{range}",
+      "/spreadsheets/{spreadsheetId}/values/{range}:append"
+    ],
+    "notes": "FT-82 — OAuth PKCE ; values get/update/append (pas de connecteur maison)."
+  }
+]

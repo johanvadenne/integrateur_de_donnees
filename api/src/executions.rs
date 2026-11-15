@@ -120,6 +120,7 @@ pub struct ExecutionDetail {
     pub rows_written: i32,
     pub params: JsonValue,
     pub graph: JsonValue,
+    pub schema_drift: Option<JsonValue>,
 }
 
 #[derive(Deserialize)]
@@ -334,12 +335,18 @@ async fn run_worker(
     .await;
 
     match outcome {
-        Ok((result, tree)) => {
+        Ok((result, tree, drift)) => {
             if cancel.load(Ordering::SeqCst) {
                 finalize_cancelled(&state, execution_id, truncate_log_tree(tree)).await?;
             } else {
                 let tree = truncate_log_tree(tree);
                 let finished = Utc::now();
+                let drift_json = drift.as_ref().map(|d| {
+                    json!({
+                        "added": d.added,
+                        "removed": d.removed,
+                    })
+                });
                 sqlx::query(
                     r#"
                     UPDATE executions
@@ -348,7 +355,8 @@ async fn run_worker(
                         error_summary = NULL,
                         log_tree = $3,
                         rows_read = $4,
-                        rows_written = $5
+                        rows_written = $5,
+                        schema_drift = $6
                     WHERE id = $1 AND status = 'running'
                     "#,
                 )
@@ -359,6 +367,7 @@ async fn run_worker(
                 }))
                 .bind(result.rows_read as i32)
                 .bind(result.rows_written as i32)
+                .bind(drift_json)
                 .execute(&state.pool)
                 .await?;
             }
@@ -400,6 +409,29 @@ async fn run_worker(
             .bind(json!({ "nodes": tree.nodes }))
             .execute(&state.pool)
             .await?;
+
+            // FT-76 — alerte best-effort
+            let flow_name = sqlx::query_scalar::<_, String>(
+                r#"
+                SELECT fl.name FROM executions e
+                JOIN flows fl ON fl.id = e.flow_id
+                WHERE e.id = $1
+                "#,
+            )
+            .bind(execution_id)
+            .fetch_optional(&state.pool)
+            .await
+            .ok()
+            .flatten()
+            .unwrap_or_else(|| "flux".into());
+            let _ = crate::alerts::notify_failure(
+                &state,
+                environment_id,
+                execution_id,
+                &flow_name,
+                &summary,
+            )
+            .await;
         }
     }
 
@@ -561,7 +593,7 @@ pub async fn get_execution(
         SELECT e.id, e.flow_id, fl.name AS flow_name, e.environment_id, e.status, e.trigger,
                e.started_at, e.finished_at, e.error_summary, e.created_by,
                u.display_name AS created_by_name, e.created_at,
-               e.rows_read, e.rows_written, e.params, fl.graph
+               e.rows_read, e.rows_written, e.params, fl.graph, e.schema_drift
         FROM executions e
         JOIN flows fl ON fl.id = e.flow_id
         LEFT JOIN users u ON u.id = e.created_by

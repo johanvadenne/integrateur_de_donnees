@@ -1,0 +1,15 @@
+[[items]]
+id = "1"
+nom = "Alice"
+email = "alice@ex.com"
+ville = "Paris"
+pays = "FR"
+actif = "true"
+
+[[items]]
+id = "2"
+nom = "Bob"
+email = "bob@ex.com"
+ville = "Lyon"
+pays = "FR"
+actif = "false"

@@ -49,8 +49,7 @@ export const MODULES: Record<ModuleKind, ModuleDef> = {
 		outputs: ['output'],
 		family: 'io',
 		tabs: ['Connexion', 'Champs', 'Test'],
-		schemaOut: 'replace',
-		legacy: true
+		schemaOut: 'replace'
 	},
 	target: {
 		type: 'target',
@@ -61,8 +60,7 @@ export const MODULES: Record<ModuleKind, ModuleDef> = {
 		outputs: [],
 		family: 'io',
 		tabs: ['Connexion', 'Colonnes', 'Assignation', 'Test'],
-		schemaOut: 'replace',
-		legacy: true
+		schemaOut: 'replace'
 	},
 	connection: {
 		type: 'connection',
@@ -73,7 +71,9 @@ export const MODULES: Record<ModuleKind, ModuleDef> = {
 		outputs: ['output'],
 		family: 'io',
 		tabs: ['Connexion', 'Champs', 'Test'],
-		schemaOut: 'replace'
+		schemaOut: 'replace',
+		/** Hors palette : préférer Source / Cible ; conservé pour graphes existants. */
+		legacy: true
 	},
 	filter: {
 		type: 'filter',
@@ -181,7 +181,7 @@ export const MODULES: Record<ModuleKind, ModuleDef> = {
 
 export const MODULE_LIST = Object.values(MODULES);
 
-/** Entrées bibliothèque (hors legacy source/cible). */
+/** Entrées bibliothèque (hors legacy, ex. `connection`). */
 export const PALETTE_MODULES = MODULE_LIST.filter((m) => !m.legacy);
 
 const KIND_SET = new Set<string>(Object.keys(MODULES));
@@ -253,6 +253,35 @@ export function switchOutputPorts(cases: unknown): string[] {
 	for (let i = 0; i < n; i++) ports.push(`case_${i}`);
 	ports.push('default');
 	return ports;
+}
+
+/** Noms de feuilles sélectionnées (config `sheets`). */
+export function normalizeSheetNames(sheets: unknown): string[] {
+	if (!Array.isArray(sheets)) return [];
+	return sheets
+		.map((s) => String(s ?? '').trim())
+		.filter((s) => s.length > 0);
+}
+
+/**
+ * Ports de sortie xlsx multi-feuilles (≥ 2) : `sheet_0`…
+ * Sinon `null` → port unique `output`.
+ */
+export function xlsxSheetOutputPorts(sheets: unknown): string[] | null {
+	const names = normalizeSheetNames(sheets);
+	if (names.length < 2) return null;
+	return names.map((_, i) => `sheet_${i}`);
+}
+
+/** Sorties dynamiques d’un nœud lecture xlsx (source / connection read). */
+export function ioReadOutputPorts(
+	type: string,
+	config?: Record<string, unknown> | null
+): string[] | null {
+	if (!isReadOnlyNode(type, config)) return null;
+	const fmt = String(config?.format ?? '').toLowerCase();
+	if (fmt !== 'xlsx' && fmt !== 'xls' && fmt !== 'ods') return null;
+	return xlsxSheetOutputPorts(config?.sheets);
 }
 
 export function configTabLabel(type: ModuleKind): string {

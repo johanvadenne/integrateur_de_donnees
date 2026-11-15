@@ -37,6 +37,11 @@
 		goto('/settings?section=profile');
 	}
 
+	function goDocs() {
+		close();
+		goto('/docs');
+	}
+
 	function goEnvironments() {
 		close();
 		goto('/onboarding');
@@ -102,6 +107,7 @@
 	{#if open}
 		<div class="menu" role="menu" bind:this={menuEl}>
 			<button type="button" role="menuitem" onclick={goProfile}>Profil</button>
+			<button type="button" role="menuitem" onclick={goDocs}>Documentation</button>
 			<button type="button" role="menuitem" onclick={goEnvironments}>Environnements</button>
 			<button type="button" role="menuitem" class="danger" onclick={doLogout}>Déconnexion</button>
 		</div>

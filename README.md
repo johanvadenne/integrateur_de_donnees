@@ -15,7 +15,7 @@ conservé en lecture seule sous [`archive/`](archive/) (spec, analyses, retours,
 implémentation de référence).
 
 - Vision produit : [`docs/vision.md`](docs/vision.md)
-- Fiches techniques : [`docs/fiches/`](docs/fiches/)
+- Fiches techniques : [`docs/fiches/`](docs/fiches/) — messaging durci : [FT-56](docs/fiches/56-messaging-advanced.md) (Kafka at-least-once, Rabbit confirms ; Avro wire [FT-52](docs/fiches/52-schema-registry-avro.md))
 - Agents / skills Cursor : [`AGENTS.md`](AGENTS.md), [`.cursor/`](.cursor/)
 
 ## Architecture cible

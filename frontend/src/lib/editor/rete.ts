@@ -15,6 +15,7 @@ import {
 	isModuleKind,
 	moduleDef,
 	switchOutputPorts,
+	ioReadOutputPorts,
 	type ModuleKind
 } from './catalog';
 import CanvasNode from './CanvasNode.svelte';
@@ -73,8 +74,11 @@ export class FlowEditorNode extends ClassicPreset.Node {
 		for (const name of ports.inputs) {
 			this.addInput(name, new ClassicPreset.Input(socket, name));
 		}
+		const xlsxPorts = ioReadOutputPorts(type, config);
 		const outputs =
-			type === 'switch' ? switchOutputPorts(config.cases) : ports.outputs;
+			type === 'switch'
+				? switchOutputPorts(config.cases)
+				: xlsxPorts ?? ports.outputs;
 		for (const name of outputs) {
 			this.addOutput(name, new ClassicPreset.Output(socket, name));
 		}
@@ -85,6 +89,8 @@ export class FlowEditorNode extends ClassicPreset.Node {
 
 	desiredOutputs(): string[] {
 		if (this.nodeType === 'switch') return switchOutputPorts(this.config.cases);
+		const xlsxPorts = ioReadOutputPorts(this.nodeType, this.config);
+		if (xlsxPorts) return xlsxPorts;
 		if (this.nodeType === 'connection') {
 			return connectionPorts(connectionMode(this.config)).outputs;
 		}

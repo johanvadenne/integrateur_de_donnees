@@ -27,6 +27,11 @@
 	const canCancel = $derived(
 		!!detail && (detail.status === 'queued' || detail.status === 'running')
 	);
+	const hasSchemaDrift = $derived.by(() => {
+		const d = detail?.schema_drift;
+		if (!d) return false;
+		return (d.added?.length ?? 0) > 0 || (d.removed?.length ?? 0) > 0;
+	});
 	const topoNodes = $derived.by(() => {
 		const nodes = detail?.graph?.nodes ?? [];
 		return nodes as FlowGraphNode[];
@@ -130,6 +135,22 @@
 				<p class="banner-error">{error}</p>
 			{/if}
 
+			{#if detail && hasSchemaDrift && detail.schema_drift}
+				<div class="drift-banner" role="status">
+					<strong>Dérive de schéma</strong>
+					{#if detail.schema_drift.added.length > 0}
+						<p class="drift-line">
+							Colonnes ajoutées : <code>{detail.schema_drift.added.join(', ')}</code>
+						</p>
+					{/if}
+					{#if detail.schema_drift.removed.length > 0}
+						<p class="drift-line">
+							Colonnes retirées : <code>{detail.schema_drift.removed.join(', ')}</code>
+						</p>
+					{/if}
+				</div>
+			{/if}
+
 			{#if detail}
 				<section class="head">
 					<div class="title-row">
@@ -217,6 +238,17 @@
 	}
 	.back {
 		margin-bottom: 1rem;
+	}
+	.drift-banner {
+		margin-bottom: 1rem;
+		padding: 0.75rem 1rem;
+		border-radius: 8px;
+		border: 1px solid color-mix(in srgb, #e65100 35%, var(--line, #e5e5e5));
+		background: color-mix(in srgb, #e65100 10%, transparent);
+		font-size: 0.9rem;
+	}
+	.drift-line {
+		margin: 0.35rem 0 0;
 	}
 	main {
 		padding: 1.25rem 1.5rem 2rem;

@@ -1,0 +1,4 @@
+<?xml version='1.0'?><rows>
+<row><id>1</id><nom>Alice</nom><email>alice@ex.com</email><ville>Paris</ville><pays>FR</pays><actif>true</actif></row>
+<row><id>2</id><nom>Bob</nom><email>bob@ex.com</email><ville>Lyon</ville><pays>FR</pays><actif>false</actif></row>
+</rows>

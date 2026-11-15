@@ -698,6 +698,11 @@ else
   skip "Smoke UI" "SKIP_UI=1 ou node absent"
 fi
 
+# ========== FT-51 checklist (notes / skip) ==========
+skip "FT-51 smokes cloud" "activer BORDERFLOW_{KAFKA,RABBITMQ,OPENSEARCH,CASSANDRA,NEO4J}_SMOKE=1 + cargo test"
+skip "FT-51 Ops schedules" "manuel : /ops/schedules pause + lien exécutions trigger=schedule"
+skip "FT-51 webhook HMAC" "manuel : auth_mode=hmac + header X-BorderFlow-Signature"
+
 log "---"
 if [[ "$FAILED" -eq 0 ]]; then
   log "CAMPAGNE OK"

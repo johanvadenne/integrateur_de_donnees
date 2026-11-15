@@ -42,10 +42,25 @@
 		});
 		return map;
 	})();
-	$: showPortLabels = data.nodeType === 'switch' || data.nodeType === 'if_else' || data.nodeType === 'join';
+	$: sheetLabels = (() => {
+		const sheets = Array.isArray(data.config?.sheets) ? data.config.sheets : [];
+		const map: Record<string, string> = {};
+		sheets.forEach((s, i) => {
+			const name = String(s ?? '').trim();
+			if (name) map[`sheet_${i}`] = name;
+		});
+		return map;
+	})();
+	$: hasSheetPorts = Object.keys(sheetLabels).length >= 2;
+	$: showPortLabels =
+		data.nodeType === 'switch' ||
+		data.nodeType === 'if_else' ||
+		data.nodeType === 'join' ||
+		hasSheetPorts;
 
 	function outLabel(key: string): string {
 		if (data.nodeType === 'switch') return caseLabels[key] ?? key;
+		if (hasSheetPorts) return sheetLabels[key] ?? key;
 		return key;
 	}
 
@@ -199,9 +214,10 @@
 	.body {
 		display: grid;
 		gap: 0.15rem;
-		padding: 0.45rem 1rem 0.2rem;
+		padding: 0.45rem 1rem 0.45rem;
 		box-sizing: border-box;
 		min-width: 0;
+		flex: 1 1 auto;
 	}
 
 	.kind-row {
@@ -246,14 +262,15 @@
 	}
 
 	.ports {
+		position: absolute;
+		inset: 0;
 		display: flex;
 		justify-content: space-between;
-		align-items: center;
+		align-items: stretch;
 		gap: 0.5rem;
-		flex: 1 1 auto;
-		min-height: calc(var(--rows, 1) * 18px);
-		padding: 0.1rem 0 0.45rem;
+		padding: 0;
 		box-sizing: border-box;
+		pointer-events: none;
 	}
 
 	.col {
@@ -262,6 +279,16 @@
 		justify-content: center;
 		gap: 6px;
 		min-width: 0;
+		height: 100%;
+		align-self: stretch;
+	}
+
+	.col.in {
+		align-items: flex-start;
+	}
+
+	.col.out {
+		align-items: flex-end;
 	}
 
 	.port {
@@ -269,6 +296,7 @@
 		align-items: center;
 		gap: 0.2rem;
 		height: 14px;
+		pointer-events: auto;
 	}
 
 	.port.in {

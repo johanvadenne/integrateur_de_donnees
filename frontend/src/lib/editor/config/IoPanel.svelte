@@ -2,7 +2,13 @@
 	import type { Connection } from '#lib/api/types.js';
 	import {
 		FORMAT_LABELS,
+		formatIsReadSupported,
+		formatIsWriteSupported,
+		formatNeedsFixedWidths,
+		formatNeedsHtmlTableIndex,
 		formatNeedsSeparators,
+		formatNeedsSheet,
+		formatNeedsXmlRowTag,
 		formatsForConnector,
 		type FormatId
 	} from '../formats';
@@ -39,6 +45,34 @@
 		path = $bindable(''),
 		format = $bindable('csv'),
 		separators = $bindable(['semicolon', 'newline'] as SepKey[]),
+		sheet = $bindable(''),
+		sheets = $bindable([] as string[]),
+		xmlRowTag = $bindable('row'),
+		fixedWidths = $bindable(''),
+		htmlTableIndex = $bindable('0'),
+		table = $bindable(''),
+		query = $bindable(''),
+		limit = $bindable('1000'),
+		truncate = $bindable(false),
+		/** FT-66…72 : mode connecteur (unload/copy, bulk, batch, dedupe…) */
+		connectorMode = $bindable(''),
+		s3Path = $bindable(''),
+		iamRole = $bindable(''),
+		eosMode = $bindable('none'),
+		mongoDatabase = $bindable(''),
+		collection = $bindable(''),
+		filter = $bindable('{}'),
+		graphqlSubscription = $bindable(false),
+		redisOperation = $bindable('keys'),
+		redisKey = $bindable(''),
+		redisPattern = $bindable('*'),
+		esIndex = $bindable(''),
+		httpMethod = $bindable('GET'),
+		itemsPath = $bindable(''),
+		paginationMode = $bindable('none'),
+		pageParam = $bindable('offset'),
+		cursorPath = $bindable('next_cursor'),
+		maxPages = $bindable('10'),
 		schemaFields = $bindable([] as FieldDef[]),
 		incomingFields = [] as FieldDef[],
 		fieldMappings = $bindable([] as FieldMapping[]),
@@ -48,7 +82,10 @@
 		onModeChange,
 		onCreateConnection,
 		onBrowsePath,
+		onPickSheets,
+		onFormatChange,
 		onLoadFields,
+		onGraphqlIntrospect,
 		onAddField,
 		onUpdateField,
 		onRemoveField,
@@ -70,6 +107,33 @@
 		path?: string;
 		format?: string;
 		separators?: SepKey[];
+		sheet?: string;
+		sheets?: string[];
+		xmlRowTag?: string;
+		fixedWidths?: string;
+		htmlTableIndex?: string;
+		table?: string;
+		query?: string;
+		limit?: string;
+		truncate?: boolean;
+		connectorMode?: string;
+		s3Path?: string;
+		iamRole?: string;
+		eosMode?: string;
+		mongoDatabase?: string;
+		collection?: string;
+		filter?: string;
+		graphqlSubscription?: boolean;
+		redisOperation?: string;
+		redisKey?: string;
+		redisPattern?: string;
+		esIndex?: string;
+		httpMethod?: string;
+		itemsPath?: string;
+		paginationMode?: string;
+		pageParam?: string;
+		cursorPath?: string;
+		maxPages?: string;
 		schemaFields?: FieldDef[];
 		incomingFields?: FieldDef[];
 		fieldMappings?: FieldMapping[];
@@ -79,7 +143,10 @@
 		onModeChange?: (mode: 'read' | 'write') => void;
 		onCreateConnection: () => void;
 		onBrowsePath: () => void;
+		onPickSheets?: () => void;
+		onFormatChange?: () => void;
 		onLoadFields: () => void | Promise<void>;
+		onGraphqlIntrospect?: () => void | Promise<void>;
 		onAddField: () => void;
 		onUpdateField: (index: number, patch: Partial<FieldDef>) => void;
 		onRemoveField: (index: number) => void;
@@ -100,7 +167,75 @@
 	const selectedConn = $derived(connections.find((c) => c.id === connectionId));
 	/** Id présent mais absent du catalogue (ex. flux de campagne / UUID fantôme). */
 	const orphanConnection = $derived(!!connectionId.trim() && !selectedConn);
-	const availableFormats = $derived(formatsForConnector(selectedConn?.connector_type));
+	const isSql = $derived(
+		selectedConn?.connector_type === 'postgresql' ||
+			selectedConn?.connector_type === 'mysql' ||
+			selectedConn?.connector_type === 'sqlite' ||
+			selectedConn?.connector_type === 'sqlserver' ||
+			selectedConn?.connector_type === 'azure_sql' ||
+			selectedConn?.connector_type === 'duckdb' ||
+			selectedConn?.connector_type === 'oracle' ||
+			selectedConn?.connector_type === 'snowflake' ||
+			selectedConn?.connector_type === 'bigquery' ||
+			selectedConn?.connector_type === 'redshift' ||
+			selectedConn?.connector_type === 'databricks' ||
+			selectedConn?.connector_type === 'athena'
+	);
+	const isMongo = $derived(selectedConn?.connector_type === 'mongodb');
+	const isRedis = $derived(selectedConn?.connector_type === 'redis');
+	const isElastic = $derived(
+		selectedConn?.connector_type === 'elasticsearch' ||
+			selectedConn?.connector_type === 'opensearch'
+	);
+	const isHttp = $derived(selectedConn?.connector_type === 'http');
+	const isGraphql = $derived(selectedConn?.connector_type === 'graphql');
+	const isKafka = $derived(selectedConn?.connector_type === 'kafka');
+	const isRabbit = $derived(selectedConn?.connector_type === 'rabbitmq');
+	const isCassandra = $derived(selectedConn?.connector_type === 'cassandra');
+	const isNeo4j = $derived(selectedConn?.connector_type === 'neo4j');
+	const isSaasCrm = $derived(
+		selectedConn?.connector_type === 'salesforce' ||
+			selectedConn?.connector_type === 'hubspot' ||
+			selectedConn?.connector_type === 'slack' ||
+			selectedConn?.connector_type === 'dynamodb' ||
+			selectedConn?.connector_type === 'gremlin' ||
+			selectedConn?.connector_type === 'imap' ||
+			selectedConn?.connector_type === 'smtp'
+	);
+	const isImap = $derived(selectedConn?.connector_type === 'imap');
+	const isSmtp = $derived(selectedConn?.connector_type === 'smtp');
+	const isRedshift = $derived(selectedConn?.connector_type === 'redshift');
+	const isDatabricks = $derived(selectedConn?.connector_type === 'databricks');
+	const isStructured = $derived(
+		isSql ||
+			isMongo ||
+			isRedis ||
+			isElastic ||
+			isHttp ||
+			isGraphql ||
+			isKafka ||
+			isRabbit ||
+			isCassandra ||
+			isNeo4j ||
+			isSaasCrm
+	);
+
+	$effect(() => {
+		if (
+			isHttp &&
+			mode === 'target' &&
+			httpMethod !== 'POST' &&
+			httpMethod !== 'PUT' &&
+			httpMethod !== 'PATCH'
+		) {
+			httpMethod = 'POST';
+		}
+	});
+	const availableFormats = $derived.by(() => {
+		const all = formatsForConnector(selectedConn?.connector_type);
+		if (mode === 'target') return all.filter((f) => formatIsWriteSupported(f));
+		return all.filter((f) => formatIsReadSupported(f));
+	});
 
 	function mappingCount(sourceName: string): number {
 		return fieldMappings.filter((m) => m.source === sourceName).length;
@@ -136,7 +271,38 @@
 		onPersist();
 	}
 
-	const canRead = $derived(!!selectedConn && !!path.trim());
+	const canRead = $derived(
+		!!selectedConn &&
+			(isSql
+				? !!(table.trim() || (mode === 'source' && query.trim()))
+				: isMongo
+					? !!collection.trim()
+					: isRedis
+						? mode === 'source'
+							? redisOperation === 'keys' || !!redisKey.trim()
+							: !!redisKey.trim()
+						: isElastic
+							? !!esIndex.trim()
+							: isHttp
+								? !!path.trim()
+								: isGraphql
+									? !!query.trim()
+									: isKafka
+										? !!table.trim() || !!path.trim()
+										: isRabbit
+											? !!table.trim() || !!path.trim()
+											: isCassandra
+												? !!(query.trim() || table.trim())
+												: isNeo4j
+													? !!query.trim()
+													: isImap
+														? mode === 'source'
+														: isSmtp
+															? !!(path.trim() && table.trim())
+															: isSaasCrm
+																? !!(table.trim() || query.trim() || path.trim())
+																: !!path.trim())
+	);
 </script>
 
 <div class="panel-layout">
@@ -235,6 +401,517 @@
 				<p class="conn-warn" role="status">Ce connecteur n’existe plus — choisissez-en un autre.</p>
 			{/if}
 			{#if selectedConn}
+				{#if isSql}
+					<label>
+						Table
+						<input
+							type="text"
+							placeholder="public.clients"
+							bind:value={table}
+							onblur={() => {
+								schemaFields = [];
+								onPersist();
+							}}
+						/>
+					</label>
+					{#if mode === 'source'}
+						<label>
+							Query (SELECT)
+							<textarea
+								rows="3"
+								placeholder="SELECT * FROM … (optionnel)"
+								bind:value={query}
+								onblur={() => {
+									schemaFields = [];
+									onPersist();
+								}}
+							></textarea>
+						</label>
+						<label>
+							Limit
+							<input
+								type="number"
+								min="1"
+								bind:value={limit}
+								onblur={onPersist}
+							/>
+						</label>
+					{:else}
+						<label class="check">
+							<input type="checkbox" bind:checked={truncate} onchange={onPersist} />
+							TRUNCATE avant INSERT
+						</label>
+					{/if}
+					{#if isRedshift}
+						<label>
+							Mode Redshift
+							<select class="compact" bind:value={connectorMode} onchange={onPersist}>
+								<option value="">SQL direct</option>
+								<option value="unload">UNLOAD → S3 (source)</option>
+								<option value="copy">COPY depuis S3 (cible)</option>
+							</select>
+						</label>
+						{#if connectorMode === 'unload' || connectorMode === 'copy'}
+							<label>
+								s3_path
+								<input
+									type="text"
+									placeholder="s3://bucket/prefix/"
+									bind:value={s3Path}
+									onblur={onPersist}
+								/>
+							</label>
+							<label>
+								iam_role
+								<input
+									type="text"
+									placeholder="arn:aws:iam::…:role/…"
+									bind:value={iamRole}
+									onblur={onPersist}
+								/>
+							</label>
+						{/if}
+					{/if}
+					{#if isDatabricks && mode === 'source'}
+						<p class="hint">Unity Catalog : browse via API connexion (catalogs/schemas/tables).</p>
+					{/if}
+					{#if selectedConn?.connector_type === 'athena' && mode === 'target'}
+						<p class="hint">Cible Athena = CTAS (CREATE TABLE AS) vers Parquet S3.</p>
+					{/if}
+				{:else if isSaasCrm}
+					{#if isImap && mode === 'source'}
+						<label>
+							Limite messages
+							<input type="number" min="1" bind:value={limit} onblur={onPersist} />
+						</label>
+					{:else if isSmtp && mode === 'target'}
+						<label>
+							De (from)
+							<input
+								type="text"
+								placeholder="no-reply@example.com"
+								bind:value={path}
+								onblur={onPersist}
+							/>
+						</label>
+						<label>
+							À (to)
+							<input
+								type="text"
+								placeholder="dest@example.com"
+								bind:value={table}
+								onblur={() => {
+									schemaFields = [];
+									onPersist();
+								}}
+							/>
+						</label>
+						<label>
+							Objet (optionnel)
+							<input
+								type="text"
+								placeholder="Sujet"
+								bind:value={query}
+								onblur={onPersist}
+							/>
+						</label>
+					{:else}
+						<label>
+							Object / channel
+							<input
+								type="text"
+								placeholder="Account / contacts / C123"
+								bind:value={table}
+								onblur={() => {
+									schemaFields = [];
+									onPersist();
+								}}
+							/>
+						</label>
+						{#if mode === 'source'}
+							<label>
+								Query / SOQL
+								<textarea rows="2" bind:value={query} onblur={onPersist}></textarea>
+							</label>
+						{/if}
+					{/if}
+					{#if selectedConn?.connector_type === 'salesforce' || selectedConn?.connector_type === 'hubspot'}
+						<label>
+							Mode API
+							<select class="compact" bind:value={connectorMode} onchange={onPersist}>
+								<option value="">REST</option>
+								<option value="bulk">Bulk / batch</option>
+							</select>
+						</label>
+					{/if}
+				{:else if isMongo}
+					<label>
+						Database
+						<input
+							type="text"
+							placeholder="app"
+							bind:value={mongoDatabase}
+							onblur={() => {
+								schemaFields = [];
+								onPersist();
+							}}
+						/>
+					</label>
+					<label>
+						Collection
+						<input
+							type="text"
+							placeholder="clients"
+							bind:value={collection}
+							onblur={() => {
+								schemaFields = [];
+								onPersist();
+							}}
+						/>
+					</label>
+					{#if mode === 'source'}
+						<label>
+							Filtre JSON
+							<textarea
+								rows="2"
+								placeholder={'{}'}
+								bind:value={filter}
+								onblur={() => {
+									schemaFields = [];
+									onPersist();
+								}}
+							></textarea>
+						</label>
+						<label>
+							Limit
+							<input type="number" min="1" bind:value={limit} onblur={onPersist} />
+						</label>
+					{/if}
+				{:else if isRedis}
+					<label>
+						Opération
+						<select
+							class="compact"
+							bind:value={redisOperation}
+							onchange={() => {
+								schemaFields = [];
+								onPersist();
+							}}
+						>
+							{#if mode === 'source'}
+								<option value="keys">keys</option>
+								<option value="hgetall">hgetall</option>
+								<option value="lrange">lrange</option>
+								<option value="get">get</option>
+							{:else}
+								<option value="set">set</option>
+								<option value="rpush">rpush</option>
+							{/if}
+						</select>
+					</label>
+					{#if mode === 'source' && redisOperation === 'keys'}
+						<label>
+							Pattern
+							<input
+								type="text"
+								placeholder="*"
+								bind:value={redisPattern}
+								onblur={() => {
+									schemaFields = [];
+									onPersist();
+								}}
+							/>
+						</label>
+					{:else}
+						<label>
+							Key
+							<input
+								type="text"
+								placeholder="my:key"
+								bind:value={redisKey}
+								onblur={() => {
+									schemaFields = [];
+									onPersist();
+								}}
+							/>
+						</label>
+					{/if}
+				{:else if isElastic}
+					<label>
+						Index
+						<input
+							type="text"
+							placeholder="clients"
+							bind:value={esIndex}
+							onblur={() => {
+								schemaFields = [];
+								onPersist();
+							}}
+						/>
+					</label>
+					{#if mode === 'source'}
+						<label>
+							Query JSON
+							<textarea
+								rows="3"
+								placeholder={'{"match_all":{}}'}
+								bind:value={query}
+								onblur={() => {
+									schemaFields = [];
+									onPersist();
+								}}
+							></textarea>
+						</label>
+						<label>
+							Limit
+							<input type="number" min="1" bind:value={limit} onblur={onPersist} />
+						</label>
+					{:else}
+						<label class="check">
+							<input type="checkbox" bind:checked={truncate} onchange={onPersist} />
+							Vider l’index avant (delete_by_query)
+						</label>
+					{/if}
+				{:else if isHttp}
+					{#if mode === 'target'}
+						<label>
+							Méthode
+							<select
+								class="compact"
+								bind:value={httpMethod}
+								onchange={() => {
+									schemaFields = [];
+									onPersist();
+								}}
+							>
+								<option value="POST">POST</option>
+								<option value="PUT">PUT</option>
+								<option value="PATCH">PATCH</option>
+							</select>
+						</label>
+					{/if}
+					<label>
+						Path
+						<input
+							type="text"
+							placeholder="/v1/items"
+							bind:value={path}
+							onblur={() => {
+								schemaFields = [];
+								onPersist();
+							}}
+						/>
+					</label>
+					{#if mode === 'source'}
+						<label>
+							items_path
+							<input
+								type="text"
+								placeholder="data (optionnel)"
+								bind:value={itemsPath}
+								onblur={() => {
+									schemaFields = [];
+									onPersist();
+								}}
+							/>
+						</label>
+						<label>
+							Limit
+							<input type="number" min="1" bind:value={limit} onblur={onPersist} />
+						</label>
+						<label>
+							Pagination
+							<select class="compact" bind:value={paginationMode} onchange={onPersist}>
+								<option value="none">none</option>
+								<option value="offset">offset</option>
+								<option value="cursor">cursor</option>
+								<option value="link_header">link_header</option>
+							</select>
+						</label>
+						{#if paginationMode !== 'none'}
+							<label>
+								page_param
+								<input type="text" bind:value={pageParam} onblur={onPersist} />
+							</label>
+							{#if paginationMode === 'cursor'}
+								<label>
+									cursor_path
+									<input type="text" bind:value={cursorPath} onblur={onPersist} />
+								</label>
+							{/if}
+							<label>
+								max_pages
+								<input type="number" min="1" max="100" bind:value={maxPages} onblur={onPersist} />
+							</label>
+						{/if}
+					{/if}
+				{:else if isGraphql}
+					<div class="query-block">
+						<label>
+							{mode === 'target' ? 'Mutation' : 'Query'}
+							<textarea
+								rows="4"
+								placeholder={mode === 'target'
+									? 'mutation($row: [String!]!) { … }'
+									: graphqlSubscription && mode === 'source'
+										? 'subscription { onEvent { … } }'
+										: 'query { items { id name } }'}
+								bind:value={query}
+								onblur={() => {
+									schemaFields = [];
+									onPersist();
+								}}
+							></textarea>
+						</label>
+						{#if mode === 'source' && onGraphqlIntrospect}
+							<button
+								type="button"
+								class="ghost-btn introspect-btn"
+								disabled={fieldsBusy || !selectedConn}
+								title="Introspection du schéma GraphQL"
+								aria-label="Introspection GraphQL"
+								onclick={() => void onGraphqlIntrospect()}
+							>
+								{fieldsBusy ? '…' : 'Introspect'}
+							</button>
+						{/if}
+					</div>
+					{#if mode === 'source'}
+						<label class="check">
+							<input
+								type="checkbox"
+								bind:checked={graphqlSubscription}
+								onchange={onPersist}
+							/>
+							Subscription (WebSocket graphql-ws)
+						</label>
+						<label>
+							Variables JSON
+							<textarea
+								rows="2"
+							placeholder={'{}'}
+							bind:value={filter}
+								onblur={() => {
+									schemaFields = [];
+									onPersist();
+								}}
+							></textarea>
+						</label>
+						<label>
+							items_path
+							<input
+								type="text"
+								placeholder="items"
+								bind:value={itemsPath}
+								onblur={() => {
+									schemaFields = [];
+									onPersist();
+								}}
+							/>
+						</label>
+						<label>
+							Limit
+							<input type="number" min="1" bind:value={limit} onblur={onPersist} />
+						</label>
+					{/if}
+				{:else if isKafka}
+					<label>
+						Topic
+						<input
+							type="text"
+							placeholder="events"
+							bind:value={table}
+							onblur={() => {
+								schemaFields = [];
+								onPersist();
+							}}
+						/>
+					</label>
+					{#if mode === 'source'}
+						<label>
+							Max messages
+							<input type="number" min="1" bind:value={limit} onblur={onPersist} />
+						</label>
+					{/if}
+					<label>
+						EOS (FT-72)
+						<select class="compact" bind:value={eosMode} onchange={onPersist}>
+							<option value="none">none</option>
+							<option value="dedupe">dedupe (clé / offset TTL)</option>
+						</select>
+					</label>
+				{:else if isRabbit}
+					<label>
+						Queue / routing_key
+						<input
+							type="text"
+							placeholder="jobs"
+							bind:value={table}
+							onblur={() => {
+								schemaFields = [];
+								onPersist();
+							}}
+						/>
+					</label>
+					{#if mode === 'source'}
+						<label>
+							Max messages
+							<input type="number" min="1" bind:value={limit} onblur={onPersist} />
+						</label>
+					{/if}
+				{:else if isCassandra}
+					<label>
+						Table (ks.table)
+						<input
+							type="text"
+							placeholder="ks.table"
+							bind:value={table}
+							onblur={() => {
+								schemaFields = [];
+								onPersist();
+							}}
+						/>
+					</label>
+					{#if mode === 'source'}
+						<label>
+							CQL (optionnel)
+							<textarea
+								rows="3"
+								placeholder="SELECT * FROM ks.table LIMIT 100"
+								bind:value={query}
+								onblur={() => {
+									schemaFields = [];
+									onPersist();
+								}}
+							></textarea>
+						</label>
+						<label>
+							Limit
+							<input type="number" min="1" bind:value={limit} onblur={onPersist} />
+						</label>
+					{/if}
+				{:else if isNeo4j}
+					<label>
+						Cypher
+						<textarea
+							rows="4"
+							placeholder={mode === 'source'
+								? 'MATCH (n) RETURN n LIMIT 100'
+								: 'UNWIND $rows AS row CREATE (n:Row) SET n += row'}
+							bind:value={query}
+							onblur={() => {
+								schemaFields = [];
+								onPersist();
+							}}
+						></textarea>
+					</label>
+					{#if mode === 'source'}
+						<label>
+							Limit
+							<input type="number" min="1" bind:value={limit} onblur={onPersist} />
+						</label>
+					{/if}
+				{:else}
 				<label>
 					Chemin
 					<div class="conn-row">
@@ -257,12 +934,76 @@
 				</label>
 				<label>
 					Format
-					<select class="compact" bind:value={format} onchange={onPersist} disabled={availableFormats.length === 0}>
+					<select
+						class="compact"
+						bind:value={format}
+						onchange={() => {
+							onPersist();
+							onFormatChange?.();
+						}}
+						disabled={availableFormats.length === 0}
+					>
 						{#each availableFormats as fmt}
 							<option value={fmt}>{FORMAT_LABELS[fmt]}</option>
 						{/each}
 					</select>
 				</label>
+				{#if formatNeedsSheet(format)}
+					<div class="sheet-row">
+						<span class="sheet-label">Feuilles</span>
+						<span class="sheet-summary" title={sheets.length ? sheets.join(', ') : sheet || '1ʳᵉ'}>
+							{#if sheets.length >= 2}
+								{sheets.length} sélectionnées
+							{:else if sheets.length === 1}
+								{sheets[0]}
+							{:else if sheet.trim()}
+								{sheet.trim()}
+							{:else}
+								1ʳᵉ
+							{/if}
+						</span>
+						{#if onPickSheets}
+							<button type="button" class="ghost-btn" onclick={onPickSheets}>Choisir</button>
+						{/if}
+					</div>
+				{/if}
+				{#if formatNeedsXmlRowTag(format)}
+					<label>
+						Balise ligne
+						<input
+							type="text"
+							placeholder="row"
+							bind:value={xmlRowTag}
+							onblur={onPersist}
+						/>
+					</label>
+				{/if}
+				{#if formatNeedsFixedWidths(format)}
+					<label>
+						Largeurs
+						<input
+							type="text"
+							placeholder="10,20,15"
+							bind:value={fixedWidths}
+							onblur={onPersist}
+						/>
+					</label>
+				{/if}
+				{#if formatNeedsHtmlTableIndex(format)}
+					<label>
+						Table #
+						<input
+							type="number"
+							min="0"
+							step="1"
+							bind:value={htmlTableIndex}
+							onblur={onPersist}
+						/>
+					</label>
+				{/if}
+				{#if mode === 'target' && !formatIsWriteSupported(format)}
+					<p class="fields-error">Format lecture seule — choisissez un autre format pour écrire.</p>
+				{/if}
 				{#if formatNeedsSeparators(format)}
 					<fieldset class="seps">
 						<legend>Séparateurs</legend>
@@ -280,6 +1021,7 @@
 						</div>
 					</fieldset>
 				{/if}
+				{/if}
 			{/if}
 		{:else if mode === 'source' && sourceTab === 'champs'}
 			<div class="fields-head">
@@ -287,10 +1029,20 @@
 					type="button"
 					class="ghost-btn"
 					disabled={fieldsBusy || !canRead}
-					title={canRead ? 'Charger le schéma depuis le fichier' : 'Connecteur et chemin requis'}
+					title={canRead
+						? isStructured
+							? 'Charger le schéma'
+							: 'Charger le schéma depuis le fichier'
+						: isStructured
+							? 'Connecteur et paramètres requis'
+							: 'Connecteur et chemin requis'}
 					aria-label={canRead
-						? 'Charger le schéma depuis le fichier'
-						: 'Connecteur et chemin requis'}
+						? isStructured
+							? 'Charger le schéma'
+							: 'Charger le schéma depuis le fichier'
+						: isStructured
+							? 'Connecteur et paramètres requis'
+							: 'Connecteur et chemin requis'}
 					onclick={() => void onLoadFields()}>{fieldsBusy ? '…' : 'Lire'}</button
 				>
 				<button
@@ -346,10 +1098,20 @@
 					type="button"
 					class="ghost-btn"
 					disabled={fieldsBusy || !canRead}
-					title={canRead ? 'Charger le schéma depuis le fichier' : 'Connecteur et chemin requis'}
+					title={canRead
+						? isStructured
+							? 'Charger le schéma'
+							: 'Charger le schéma depuis le fichier'
+						: isStructured
+							? 'Connecteur et paramètres requis'
+							: 'Connecteur et chemin requis'}
 					aria-label={canRead
-						? 'Charger le schéma depuis le fichier'
-						: 'Connecteur et chemin requis'}
+						? isStructured
+							? 'Charger le schéma'
+							: 'Charger le schéma depuis le fichier'
+						: isStructured
+							? 'Connecteur et paramètres requis'
+							: 'Connecteur et chemin requis'}
 					onclick={() => void onLoadFields()}>{fieldsBusy ? '…' : 'Lire'}</button
 				>
 				<button
@@ -535,6 +1297,14 @@
 		gap: 0.35rem;
 		align-items: center;
 	}
+	.query-block {
+		display: grid;
+		gap: 0.35rem;
+		max-width: 34rem;
+	}
+	.introspect-btn {
+		justify-self: start;
+	}
 	select.invalid {
 		border-color: color-mix(in srgb, var(--danger) 55%, var(--line));
 		color: var(--danger);
@@ -546,7 +1316,8 @@
 		max-width: 34rem;
 	}
 	input,
-	select {
+	select,
+	textarea {
 		width: 100%;
 		border: 1px solid var(--line);
 		border-radius: 8px;
@@ -554,9 +1325,49 @@
 		font: inherit;
 		background: #fff;
 		color: var(--ink);
+		box-sizing: border-box;
+	}
+	textarea {
+		resize: vertical;
+		min-height: 3.5rem;
+	}
+	label.check {
+		display: flex;
+		align-items: center;
+		gap: 0.45rem;
+		max-width: 34rem;
+	}
+	label.check input {
+		width: auto;
 	}
 	select.compact {
 		padding: 0.35rem 0.45rem;
+	}
+	.hint {
+		margin: 0.25rem 0 0.5rem;
+		font-size: 0.8rem;
+		color: var(--ink-muted);
+		max-width: 34rem;
+	}
+	.sheet-row {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.4rem 0.55rem;
+		max-width: 34rem;
+	}
+	.sheet-label {
+		font-size: 0.78rem;
+		color: var(--ink-muted);
+		min-width: 4.5rem;
+	}
+	.sheet-summary {
+		flex: 1 1 8rem;
+		min-width: 0;
+		font-size: 0.88rem;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
 	.create-conn,
 	.ghost-btn {

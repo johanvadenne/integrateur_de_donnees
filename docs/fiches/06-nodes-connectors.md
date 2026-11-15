@@ -20,8 +20,9 @@ catalogue + connecteurs.
 
 - Nœuds contrôle : if/else, switch, for-each, retry, wait, parallel, sub-pipeline
 - Nœuds transform : map, filter, sort, aggregate, script…
-- Nœud **Connexion** : choix du type + connection_id + mode lecture/écriture
-- Sous-onglets config : connexion · lecture/écriture · mapping · paramètres
+- Nœuds **Source** et **Cible** distincts en palette (lecture vs écriture)
+- Nœud **Connexion** unifié : compat graphes existants (hors palette, `legacy`)
+- Sous-onglets config : connexion · champs / colonnes · mapping
 - Choix de colonnes ; mapping écriture ; truncate optionnel ; pre/post SQL
 - Icônes par fonction / logo connecteur lié
 - Règles de câblage : pas d’arête après un nœud écriture pure / avant lecture pure
@@ -53,21 +54,23 @@ catalogue + connecteurs.
 
 ## Critères d’acceptation
 
-- [x] Un seul nœud « Connexion » en bibliothèque ; type choisi dans la config
+- [x] Palette : modules **Source** et **Cible** distincts (Connexion hors palette)
 - [x] Lecture avec sélection de colonnes
-- [ ] Écriture avec mapping + option truncate *(mapping OK ; truncate / pre-post SQL hors slice — connecteurs SQL)*
+- [x] Écriture avec mapping + option truncate *(truncate SQL : FT-27/29 ; pre/post SQL hors v0)*
 - [x] Garde-fous de câblage avec toast explicite
-- [ ] Au moins 1 connecteur SQL + 1 HTTP + fichiers locaux sandboxés en v0 *(fichiers locaux déjà couverts ailleurs ; SQL + HTTP hors de cette slice)*
+- [x] Au moins 1 connecteur SQL + 1 HTTP + fichiers locaux sandboxés en v0 *(SQL : FT-27/29 ; HTTP : FT-30)*
 
 ## Notes slice v0 (FT-06 minimal)
 
-- Kind unifié `connection` + `config.mode` = `read` | `write` ; source/cible legacy conservés hors palette.
-- Runner API traite `connection` comme source (read) / target (write).
-- Hors slice : connecteurs SQL / HTTP, truncate, pre/post SQL.
+- Palette : `source` + `target` (accents / ports distincts).
+- `connection` + `config.mode` = `read` | `write` : **legacy** (chargement / édition OK, plus proposé à l’ajout).
+- Runner API traite `source` / `target` / `connection` (read|write).
+- SQL livré : PostgreSQL (FT-27), MySQL + SQLite (FT-29) ; HTTP : FT-30 ; pre/post SQL hors v0.
 
 ## Décisions ouvertes
 
-- Liste exacte MVP des connecteurs (Postgres, HTTP, fichier en premier ?)
+- Connecteurs suite : S3 (FT-32), OAuth2 HTTP (FT-33), webhook (FT-34),
+  Oracle (FT-35) — catalogue §14
 - Ports typés stricts vs any
 
 ## Références archive

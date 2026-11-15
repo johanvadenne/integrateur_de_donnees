@@ -22,6 +22,14 @@ mod runner;
 mod script_runtime;
 mod settings;
 mod state;
+mod tabular;
+mod webhooks;
+mod schedules;
+mod oauth;
+mod presets;
+mod schema_registry;
+mod slack_events;
+mod alerts;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
@@ -54,6 +62,7 @@ fn build_cors() -> Cors {
         .allowed_headers(vec![
             actix_web::http::header::AUTHORIZATION,
             actix_web::http::header::CONTENT_TYPE,
+            actix_web::http::header::HeaderName::from_static("x-borderflow-secret"),
         ])
         .supports_credentials()
         .max_age(3600)
@@ -133,6 +142,8 @@ async fn main() -> std::io::Result<()> {
     println!("BorderFlow API listening on http://{bind}");
     println!("Demo user: demo@borderflow.local / BorderFlow1!");
 
+    schedules::spawn_ticker(state.clone());
+
     HttpServer::new(move || {
         App::new()
             .app_data(web::Data::new(state.clone()))
@@ -206,6 +217,10 @@ async fn main() -> std::io::Result<()> {
                         web::post().to(connections::read),
                     )
                     .route(
+                        "/{id}/connections/{conn_id}/sheets",
+                        web::post().to(connections::list_sheets),
+                    )
+                    .route(
                         "/{id}/connections/{conn_id}/browse",
                         web::get().to(connections::browse),
                     )
@@ -216,8 +231,79 @@ async fn main() -> std::io::Result<()> {
                     .route(
                         "/{id}/fs/pick-dir",
                         web::post().to(connections::pick_host_dir),
+                    )
+                    .route("/{id}/webhooks", web::post().to(webhooks::create_or_rotate))
+                    .route(
+                        "/{id}/webhook-events",
+                        web::get().to(webhooks::list_ingest_events),
+                    )
+                    .route(
+                        "/{id}/flows/{flow_id}/webhook",
+                        web::get().to(webhooks::get_for_flow),
+                    )
+                    .route(
+                        "/{id}/flows/{flow_id}/webhook",
+                        web::delete().to(webhooks::revoke),
+                    )
+                    .route("/{id}/schedules", web::get().to(schedules::list_for_environment))
+                    .route("/{id}/schedules", web::post().to(schedules::upsert))
+                    .route(
+                        "/{id}/schedules/{schedule_id}",
+                        web::patch().to(schedules::patch_schedule),
+                    )
+                    .route(
+                        "/{id}/schedules/{schedule_id}",
+                        web::delete().to(schedules::delete_schedule),
+                    )
+                    .route(
+                        "/{id}/flows/{flow_id}/schedule",
+                        web::get().to(schedules::get_for_flow),
+                    )
+                    .route(
+                        "/{id}/flows/{flow_id}/schedule",
+                        web::delete().to(schedules::revoke),
+                    )
+                    .route("/{id}/oauth/start", web::get().to(oauth::start))
+                    .route(
+                        "/{id}/connections/{conn_id}/unity",
+                        web::get().to(connections::browse_unity),
+                    )
+                    .route(
+                        "/{id}/schema-registry/subjects",
+                        web::get().to(schema_registry::list_subjects_api),
+                    )
+                    .route(
+                        "/{id}/schema-registry/subjects/{subject}/versions",
+                        web::get().to(schema_registry::list_versions_api),
+                    )
+                    .route(
+                        "/{id}/slack-apps",
+                        web::post().to(slack_events::upsert_app),
+                    )
+                    .route(
+                        "/{id}/alerts",
+                        web::get().to(alerts::get_settings),
+                    )
+                    .route(
+                        "/{id}/alerts",
+                        web::put().to(alerts::upsert_settings),
+                    )
+                    .route(
+                        "/{id}/alerts/test",
+                        web::post().to(alerts::test_alert),
+                    )
+                    .route(
+                        "/{id}/alerts/purge",
+                        web::post().to(alerts::purge_retention),
                     ),
             )
+            .route("/api/hooks/{id}", web::post().to(webhooks::ingest))
+            .route(
+                "/api/slack/events/{id}",
+                web::post().to(slack_events::ingest),
+            )
+            .route("/api/oauth/callback", web::get().to(oauth::callback))
+            .route("/api/http-presets", web::get().to(presets::list_http_presets))
             .route(
                 "/api/branches/{id}/projects",
                 web::post().to(hierarchy::create_project),

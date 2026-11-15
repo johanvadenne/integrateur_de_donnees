@@ -88,10 +88,62 @@ pub async fn run_graph_traced(
     graph: &Value,
     execution_id: Option<Uuid>,
     cancel: Option<Arc<AtomicBool>>,
-) -> Result<(RunResult, LogTree), AppError> {
-    let (result, _, tree) =
+) -> Result<(RunResult, LogTree, Option<SchemaDrift>), AppError> {
+    let (result, outputs, tree) =
         execute_graph(state, environment_id, graph, None, true, execution_id, cancel).await?;
-    Ok((result, tree))
+    let drift = compute_execution_drift(graph, &outputs);
+    Ok((result, tree, drift))
+}
+
+/// FT-77 — drift agrégé sur nœuds Source/connexion avec `fields` déclarés.
+fn compute_execution_drift(
+    graph: &Value,
+    outputs: &HashMap<String, Table>,
+) -> Option<SchemaDrift> {
+    let nodes = graph.get("nodes").and_then(Value::as_array)?;
+    let mut added = HashSet::new();
+    let mut removed = HashSet::new();
+    for node in nodes {
+        let cfg = node.get("config")?;
+        let expected: Vec<String> = cfg
+            .get("fields")
+            .and_then(Value::as_array)
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|f| {
+                        f.get("name")
+                            .and_then(Value::as_str)
+                            .or_else(|| f.as_str())
+                            .map(|s| s.to_string())
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        if expected.is_empty() {
+            continue;
+        }
+        let id = node.get("id").and_then(Value::as_str)?;
+        let Some(table) = collect_node_table(outputs, id) else {
+            continue;
+        };
+        let actual: HashSet<_> = table.headers.iter().cloned().collect();
+        let exp: HashSet<_> = expected.into_iter().collect();
+        for a in actual.difference(&exp) {
+            added.insert(a.clone());
+        }
+        for r in exp.difference(&actual) {
+            removed.insert(r.clone());
+        }
+    }
+    if added.is_empty() && removed.is_empty() {
+        None
+    } else {
+        let mut added: Vec<_> = added.into_iter().collect();
+        let mut removed: Vec<_> = removed.into_iter().collect();
+        added.sort();
+        removed.sort();
+        Some(SchemaDrift { added, removed })
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -308,6 +360,11 @@ async fn execute_graph(
     let mut log_nodes: Vec<NodeLog> = Vec::new();
     let mut total_read = 0usize;
     let mut total_written = 0usize;
+    // FT-34 : payload webhook injecté une fois sur le premier nœud source.
+    let mut webhook_rows: Option<Vec<Vec<String>>> = graph
+        .get("_webhook_rows")
+        .cloned()
+        .and_then(|v| serde_json::from_value(v).ok());
 
     for id in order {
         if cancelled(&cancel) {
@@ -325,18 +382,34 @@ async fn execute_graph(
 
         match ntype.as_str() {
             "source" => {
-                let table = read_source(state, environment_id, &cfg).await?;
-                let n = table.rows.len();
-                total_read += n;
-                steps.push(format!("{} : {n} ligne(s) lue(s)", label_of(node)));
-                put_table(&mut outputs, &id, "output", table);
+                let tables = if let Some(rows) = webhook_rows.take() {
+                    let table = rows_to_table(rows, "webhook")?;
+                    vec![("output".into(), table)]
+                } else {
+                    read_source_ports(state, environment_id, &cfg).await?
+                };
+                let mut n_total = 0usize;
+                for (port, table) in tables {
+                    n_total += table.rows.len();
+                    put_table(&mut outputs, &id, &port, table);
+                }
+                total_read += n_total;
+                steps.push(format!("{} : {n_total} ligne(s) lue(s)", label_of(node)));
             }
             "connection" if connection_is_read(&cfg) => {
-                let table = read_source(state, environment_id, &cfg).await?;
-                let n = table.rows.len();
-                total_read += n;
-                steps.push(format!("{} : {n} ligne(s) lue(s)", label_of(node)));
-                put_table(&mut outputs, &id, "output", table);
+                let tables = if let Some(rows) = webhook_rows.take() {
+                    let table = rows_to_table(rows, "webhook")?;
+                    vec![("output".into(), table)]
+                } else {
+                    read_source_ports(state, environment_id, &cfg).await?
+                };
+                let mut n_total = 0usize;
+                for (port, table) in tables {
+                    n_total += table.rows.len();
+                    put_table(&mut outputs, &id, &port, table);
+                }
+                total_read += n_total;
+                steps.push(format!("{} : {n_total} ligne(s) lue(s)", label_of(node)));
             }
             "connection" => {
                 let input = require_one_input(&id, &edges, &outputs)?;
@@ -1452,16 +1525,44 @@ fn join_tables(
     })
 }
 
-async fn read_source(
+fn sheets_from_config(cfg: &Value) -> Vec<String> {
+    if let Some(arr) = cfg.get("sheets").and_then(Value::as_array) {
+        let names: Vec<String> = arr
+            .iter()
+            .filter_map(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .collect();
+        if !names.is_empty() {
+            return names;
+        }
+    }
+    cfg.get("sheet")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| vec![s.to_string()])
+        .unwrap_or_default()
+}
+
+fn rows_to_table(rows: Vec<Vec<String>>, path: &str) -> Result<Table, AppError> {
+    if rows.is_empty() {
+        return Err(AppError::BadRequest(format!("fichier source vide ({path})")));
+    }
+    Ok(Table {
+        headers: rows[0].clone(),
+        rows: rows[1..].to_vec(),
+    })
+}
+
+/// Une ou plusieurs tables selon `sheets` (xlsx multi-feuilles → ports `sheet_i`).
+async fn read_source_ports(
     state: &AppState,
     environment_id: Uuid,
     cfg: &Value,
-) -> Result<Table, AppError> {
+) -> Result<Vec<(String, Table)>, AppError> {
     let source_conn = parse_uuid(cfg.get("connection_id"), "connexion source")?;
-    let source_path = required_str(cfg.get("path"), "chemin source")?;
-    let source_format = cfg.get("format").and_then(Value::as_str).unwrap_or("csv");
-    let source_seps = separators(cfg);
-
     let (src_type, src_config, src_creds) = load_row(state, environment_id, source_conn).await?;
     let src_merged = connectors::merge_config_credentials(
         &src_config,
@@ -1470,20 +1571,367 @@ async fn read_source(
             None => json!({}),
         },
     );
-    let read = connectors::read_file(&src_type, &src_merged, &source_path, source_format).await?;
-    let rows = parse_tabular(&read.bytes, source_format, &source_seps)?;
-    if rows.is_empty() {
-        return Err(AppError::BadRequest(format!(
-            "fichier source vide ({source_path})"
-        )));
+
+    if src_type == "postgresql"
+        || src_type == "mysql"
+        || src_type == "sqlite"
+        || src_type == "sqlserver"
+        || src_type == "duckdb"
+        || src_type == "oracle"
+        || src_type == "snowflake"
+        || src_type == "bigquery"
+    {
+        let table = cfg
+            .get("table")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let query = cfg
+            .get("query")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let limit = cfg.get("limit").and_then(Value::as_u64);
+        let rows = match src_type.as_str() {
+            "mysql" => {
+                connectors::mysql::read_tabular(&src_merged, table, query, limit).await?
+            }
+            "sqlite" => {
+                connectors::sqlite::read_tabular(&src_merged, table, query, limit).await?
+            }
+            "sqlserver" => {
+                connectors::sqlserver::read_tabular(&src_merged, table, query, limit).await?
+            }
+            "duckdb" => {
+                connectors::duckdb_conn::read_tabular(&src_merged, table, query, limit).await?
+            }
+            "oracle" => {
+                connectors::oracle_conn::read_tabular(&src_merged, table, query, limit).await?
+            }
+            "snowflake" => {
+                connectors::snowflake::read_tabular(&src_merged, table, query, limit).await?
+            }
+            "bigquery" => {
+                connectors::bigquery::read_tabular(&src_merged, table, query, limit).await?
+            }
+            _ => connectors::postgres::read_tabular(&src_merged, table, query, limit).await?,
+        };
+        let label = table.unwrap_or_else(|| query.unwrap_or("query"));
+        let table = rows_to_table(rows, label)?;
+        return Ok(vec![("output".into(), table)]);
     }
-    let headers = rows[0].clone();
-    let data_rows = rows[1..].to_vec();
-    Ok(Table {
-        headers,
-        rows: data_rows,
-    })
+    if src_type == "mongodb" {
+        let database = cfg.get("database").and_then(Value::as_str);
+        let collection = cfg.get("collection").and_then(Value::as_str);
+        let filter = cfg.get("filter").and_then(Value::as_str);
+        let limit = cfg.get("limit").and_then(Value::as_u64);
+        let rows = connectors::mongodb::read_tabular(
+            &src_merged,
+            database,
+            collection,
+            filter,
+            limit,
+        )
+        .await?;
+        let label = collection.unwrap_or("mongodb");
+        let table = rows_to_table(rows, label)?;
+        return Ok(vec![("output".into(), table)]);
+    }
+    if src_type == "redis" {
+        let operation = cfg
+            .get("redis_operation")
+            .or_else(|| cfg.get("operation"))
+            .and_then(Value::as_str);
+        let key = cfg.get("key").and_then(Value::as_str);
+        let pattern = cfg.get("pattern").and_then(Value::as_str);
+        let rows =
+            connectors::redis_conn::read_tabular(&src_merged, operation, key, pattern).await?;
+        let table = rows_to_table(rows, "redis")?;
+        return Ok(vec![("output".into(), table)]);
+    }
+    if src_type == "elasticsearch" {
+        let index = cfg.get("index").and_then(Value::as_str);
+        let query = cfg.get("query").and_then(Value::as_str);
+        let limit = cfg.get("limit").and_then(Value::as_u64);
+        let rows =
+            connectors::elasticsearch::read_tabular(&src_merged, index, query, limit).await?;
+        let label = index.unwrap_or("elasticsearch");
+        let table = rows_to_table(rows, label)?;
+        return Ok(vec![("output".into(), table)]);
+    }
+    if src_type == "opensearch" {
+        let index = cfg.get("index").and_then(Value::as_str);
+        let query = cfg.get("query").and_then(Value::as_str);
+        let limit = cfg.get("limit").and_then(Value::as_u64);
+        let rows =
+            connectors::opensearch::read_tabular(&src_merged, index, query, limit).await?;
+        let label = index.unwrap_or("opensearch");
+        let table = rows_to_table(rows, label)?;
+        return Ok(vec![("output".into(), table)]);
+    }
+    if src_type == "http" {
+        let path = cfg.get("path").and_then(Value::as_str);
+        let items_path = cfg.get("items_path").and_then(Value::as_str);
+        let limit = cfg.get("limit").and_then(Value::as_u64);
+        let pagination = cfg.get("pagination");
+        let rows = connectors::http::read_tabular(
+            &src_merged,
+            path,
+            items_path,
+            limit,
+            pagination,
+        )
+        .await?;
+        let label = path.unwrap_or("http");
+        let table = rows_to_table(rows, label)?;
+        return Ok(vec![("output".into(), table)]);
+    }
+    if src_type == "graphql" {
+        let query = cfg.get("query").and_then(Value::as_str);
+        let variables = cfg
+            .get("variables")
+            .and_then(|v| v.as_str().map(str::to_string).or_else(|| {
+                if v.is_object() || v.is_array() {
+                    Some(v.to_string())
+                } else {
+                    None
+                }
+            }))
+            .or_else(|| cfg.get("filter").and_then(Value::as_str).map(str::to_string));
+        let items_path = cfg.get("items_path").and_then(Value::as_str);
+        let limit = cfg.get("limit").and_then(Value::as_u64);
+        let mut gql_merged = src_merged.clone();
+        if let Some(mode) = cfg.get("mode").and_then(Value::as_str) {
+            if let Some(obj) = gql_merged.as_object_mut() {
+                obj.insert("mode".into(), json!(mode));
+            }
+        }
+        let rows = connectors::graphql_conn::read_tabular(
+            &gql_merged,
+            query,
+            variables.as_deref(),
+            items_path,
+            limit,
+        )
+        .await?;
+        let table = rows_to_table(rows, "graphql")?;
+        return Ok(vec![("output".into(), table)]);
+    }
+    if src_type == "kafka" {
+        let topic = cfg
+            .get("topic")
+            .or_else(|| cfg.get("table"))
+            .and_then(Value::as_str);
+        let max = cfg
+            .get("max_messages")
+            .or_else(|| cfg.get("limit"))
+            .and_then(Value::as_u64);
+        let timeout_ms = cfg.get("timeout_ms").and_then(Value::as_u64);
+        let mut merged = src_merged.clone();
+        if let Some(obj) = merged.as_object_mut() {
+            for key in ["eos_mode", "dedupe_ttl_secs", "idempotent_key_field"] {
+                if let Some(v) = cfg.get(key) {
+                    obj.insert(key.into(), v.clone());
+                }
+            }
+        }
+        let rows =
+            connectors::kafka::read_tabular(&merged, topic, max, timeout_ms).await?;
+        let table = rows_to_table(rows, topic.unwrap_or("kafka"))?;
+        return Ok(vec![("output".into(), table)]);
+    }
+    if src_type == "rabbitmq" {
+        let queue = cfg
+            .get("queue")
+            .or_else(|| cfg.get("routing_key"))
+            .or_else(|| cfg.get("table"))
+            .and_then(Value::as_str);
+        let max = cfg
+            .get("max_messages")
+            .or_else(|| cfg.get("limit"))
+            .and_then(Value::as_u64);
+        let rows = connectors::rabbitmq::read_tabular(&src_merged, queue, max).await?;
+        let table = rows_to_table(rows, queue.unwrap_or("rabbitmq"))?;
+        return Ok(vec![("output".into(), table)]);
+    }
+    if src_type == "cassandra" {
+        let query = cfg.get("query").and_then(Value::as_str);
+        let limit = cfg.get("limit").and_then(Value::as_u64);
+        let rows = connectors::cassandra::read_tabular(&src_merged, query, limit).await?;
+        let table = rows_to_table(rows, "cassandra")?;
+        return Ok(vec![("output".into(), table)]);
+    }
+    if src_type == "neo4j" {
+        let query = cfg.get("query").and_then(Value::as_str);
+        let limit = cfg.get("limit").and_then(Value::as_u64);
+        let rows = connectors::neo4j::read_tabular(&src_merged, query, limit).await?;
+        let table = rows_to_table(rows, "neo4j")?;
+        return Ok(vec![("output".into(), table)]);
+    }
+    if src_type == "dynamodb" {
+        let table = cfg.get("table").and_then(Value::as_str);
+        let key_cond = cfg
+            .get("key_condition")
+            .or_else(|| cfg.get("key"))
+            .and_then(Value::as_str);
+        let limit = cfg.get("limit").and_then(Value::as_u64);
+        let rows =
+            connectors::dynamodb::read_tabular(&src_merged, table, key_cond, limit).await?;
+        let table = rows_to_table(rows, table.unwrap_or("dynamodb"))?;
+        return Ok(vec![("output".into(), table)]);
+    }
+    if src_type == "gremlin" {
+        let query = cfg.get("query").and_then(Value::as_str);
+        let limit = cfg.get("limit").and_then(Value::as_u64);
+        let rows = connectors::gremlin::read_tabular(&src_merged, query, limit).await?;
+        let table = rows_to_table(rows, "gremlin")?;
+        return Ok(vec![("output".into(), table)]);
+    }
+    if src_type == "redshift" {
+        let table = cfg.get("table").and_then(Value::as_str);
+        let query = cfg.get("query").and_then(Value::as_str);
+        let limit = cfg.get("limit").and_then(Value::as_u64);
+        let mut merged = src_merged.clone();
+        if let Some(obj) = merged.as_object_mut() {
+            for key in ["mode", "redshift_mode", "s3_path", "iam_role", "unload_path"] {
+                if let Some(v) = cfg.get(key) {
+                    obj.insert(key.into(), v.clone());
+                }
+            }
+        }
+        let rows =
+            connectors::redshift::read_tabular(&merged, table, query, limit).await?;
+        let table = rows_to_table(rows, table.unwrap_or("redshift"))?;
+        return Ok(vec![("output".into(), table)]);
+    }
+    if src_type == "databricks" {
+        let query = cfg.get("query").and_then(Value::as_str);
+        let limit = cfg.get("limit").and_then(Value::as_u64);
+        let rows = connectors::databricks::read_tabular(&src_merged, query, limit).await?;
+        let table = rows_to_table(rows, "databricks")?;
+        return Ok(vec![("output".into(), table)]);
+    }
+    if src_type == "athena" {
+        let query = cfg.get("query").and_then(Value::as_str);
+        let limit = cfg.get("limit").and_then(Value::as_u64);
+        let rows = connectors::athena::read_tabular(&src_merged, query, limit).await?;
+        let table = rows_to_table(rows, "athena")?;
+        return Ok(vec![("output".into(), table)]);
+    }
+    if src_type == "salesforce" {
+        let query = cfg.get("query").and_then(Value::as_str);
+        let object = cfg.get("object").or_else(|| cfg.get("table")).and_then(Value::as_str);
+        let limit = cfg.get("limit").and_then(Value::as_u64);
+        let mut merged = src_merged.clone();
+        if let Some(obj) = merged.as_object_mut() {
+            for key in ["mode", "api_mode", "start", "end", "startDate", "endDate"] {
+                if let Some(v) = cfg.get(key) {
+                    obj.insert(key.into(), v.clone());
+                }
+            }
+        }
+        let rows =
+            connectors::salesforce::read_tabular(&merged, query, object, limit).await?;
+        let table = rows_to_table(rows, object.unwrap_or("salesforce"))?;
+        return Ok(vec![("output".into(), table)]);
+    }
+    if src_type == "hubspot" {
+        let object = cfg.get("object").or_else(|| cfg.get("table")).and_then(Value::as_str);
+        let limit = cfg.get("limit").and_then(Value::as_u64);
+        let mut merged = src_merged.clone();
+        if let Some(obj) = merged.as_object_mut() {
+            for key in ["mode", "api_mode", "ids", "properties", "id_property"] {
+                if let Some(v) = cfg.get(key) {
+                    obj.insert(key.into(), v.clone());
+                }
+            }
+        }
+        let rows = connectors::hubspot::read_tabular(&merged, object, limit).await?;
+        let table = rows_to_table(rows, object.unwrap_or("hubspot"))?;
+        return Ok(vec![("output".into(), table)]);
+    }
+    if src_type == "slack" {
+        let channel = cfg.get("channel").or_else(|| cfg.get("table")).and_then(Value::as_str);
+        let limit = cfg.get("limit").and_then(Value::as_u64);
+        let rows = connectors::slack::read_tabular(&src_merged, channel, limit).await?;
+        let table = rows_to_table(rows, channel.unwrap_or("slack"))?;
+        return Ok(vec![("output".into(), table)]);
+    }
+    if src_type == "azure_sql" {
+        let table = cfg.get("table").and_then(Value::as_str);
+        let query = cfg.get("query").and_then(Value::as_str);
+        let limit = cfg.get("limit").and_then(Value::as_u64);
+        let rows =
+            connectors::azure_sql::read_tabular(&src_merged, table, query, limit).await?;
+        let table = rows_to_table(rows, table.unwrap_or("azure_sql"))?;
+        return Ok(vec![("output".into(), table)]);
+    }
+    if src_type == "imap" {
+        let limit = cfg.get("limit").and_then(Value::as_u64);
+        let rows = connectors::imap_mail::read_tabular(&src_merged, limit).await?;
+        let table = rows_to_table(rows, "imap")?;
+        return Ok(vec![("output".into(), table)]);
+    }
+
+    let source_path = required_str(cfg.get("path"), "chemin source")?;
+    let source_format = cfg.get("format").and_then(Value::as_str).unwrap_or("csv");
+    let source_seps = separators(cfg);
+    let sheets = sheets_from_config(cfg);
+    let source_opts = crate::tabular::TabularOpts::from_config(cfg);
+
+    let fmt_lc = source_format.to_ascii_lowercase();
+    if matches!(fmt_lc.as_str(), "delta" | "iceberg") {
+        let mut merged = src_merged.clone();
+        if let Some(obj) = merged.as_object_mut() {
+            for key in ["version", "snapshot_id"] {
+                if let Some(v) = cfg.get(key) {
+                    obj.insert(key.into(), v.clone());
+                }
+            }
+        }
+        let rows = connectors::lakehouse::read_table(
+            &src_type,
+            &merged,
+            &source_path,
+            &fmt_lc,
+        )
+        .await?;
+        let table = rows_to_table(rows, &source_path)?;
+        return Ok(vec![("output".into(), table)]);
+    }
+
+    let bytes = connectors::read_bytes(&src_type, &src_merged, &source_path).await?;
+
+    let spreadsheet = matches!(
+        source_format.to_ascii_lowercase().as_str(),
+        "xlsx" | "xls" | "ods"
+    );
+    if spreadsheet && sheets.len() >= 2 {
+        let mut out = Vec::with_capacity(sheets.len());
+        for (i, name) in sheets.iter().enumerate() {
+            let opts = crate::tabular::TabularOpts {
+                sheet: Some(name.clone()),
+                ..source_opts.clone()
+            };
+            let rows =
+                crate::tabular::parse_tabular(&bytes, source_format, &source_seps, &opts)?;
+            let table = rows_to_table(rows, &source_path)?;
+            out.push((format!("sheet_{i}"), table));
+        }
+        return Ok(out);
+    }
+
+    let mut opts = source_opts;
+    if opts.sheet.is_none() {
+        if let Some(first) = sheets.first() {
+            opts.sheet = Some(first.clone());
+        }
+    }
+    let rows = crate::tabular::parse_tabular(&bytes, source_format, &source_seps, &opts)?;
+    let table = rows_to_table(rows, &source_path)?;
+    Ok(vec![("output".into(), table)])
 }
+
 
 async fn write_target(
     state: &AppState,
@@ -1494,9 +1942,6 @@ async fn write_target(
     steps: &mut Vec<String>,
 ) -> Result<usize, AppError> {
     let target_conn = parse_uuid(cfg.get("connection_id"), "connexion cible")?;
-    let target_path = required_str(cfg.get("path"), "chemin cible")?;
-    let target_format = cfg.get("format").and_then(Value::as_str).unwrap_or("csv");
-    let target_seps = separators(cfg);
     let mappings = parse_mappings(cfg.get("mappings"));
     if mappings.is_empty() {
         return Err(AppError::BadRequest(format!(
@@ -1527,8 +1972,7 @@ async fn write_target(
         target_fields
     };
 
-    let mut out_rows: Vec<Vec<String>> = Vec::with_capacity(input.rows.len() + 1);
-    out_rows.push(out_headers.clone());
+    let mut data_rows: Vec<Vec<String>> = Vec::with_capacity(input.rows.len());
     for row in &input.rows {
         let mut out = Vec::with_capacity(out_headers.len());
         for target_name in &out_headers {
@@ -1545,10 +1989,9 @@ async fn write_target(
                 .unwrap_or_default();
             out.push(value);
         }
-        out_rows.push(out);
+        data_rows.push(out);
     }
 
-    let out_bytes = encode_tabular(&out_rows, target_format, &target_seps)?;
     let (dst_type, dst_config, dst_creds) = load_row(state, environment_id, target_conn).await?;
     let dst_merged = connectors::merge_config_credentials(
         &dst_config,
@@ -1557,6 +2000,462 @@ async fn write_target(
             None => json!({}),
         },
     );
+
+    if dst_type == "postgresql"
+        || dst_type == "mysql"
+        || dst_type == "sqlite"
+        || dst_type == "sqlserver"
+        || dst_type == "duckdb"
+        || dst_type == "oracle"
+        || dst_type == "snowflake"
+        || dst_type == "bigquery"
+    {
+        let table = required_str(cfg.get("table"), "table cible")?;
+        let truncate = cfg
+            .get("truncate")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let n = match dst_type.as_str() {
+            "mysql" => {
+                connectors::mysql::write_rows(
+                    &dst_merged,
+                    &table,
+                    &out_headers,
+                    &data_rows,
+                    truncate,
+                )
+                .await?
+            }
+            "sqlite" => {
+                connectors::sqlite::write_rows(
+                    &dst_merged,
+                    &table,
+                    &out_headers,
+                    &data_rows,
+                    truncate,
+                )
+                .await?
+            }
+            "sqlserver" => {
+                connectors::sqlserver::write_rows(
+                    &dst_merged,
+                    &table,
+                    &out_headers,
+                    &data_rows,
+                    truncate,
+                )
+                .await?
+            }
+            "duckdb" => {
+                connectors::duckdb_conn::write_rows(
+                    &dst_merged,
+                    &table,
+                    &out_headers,
+                    &data_rows,
+                    truncate,
+                )
+                .await?
+            }
+            "oracle" => {
+                connectors::oracle_conn::write_rows(
+                    &dst_merged,
+                    &table,
+                    &out_headers,
+                    &data_rows,
+                    truncate,
+                )
+                .await?
+            }
+            "snowflake" => {
+                connectors::snowflake::write_rows(
+                    &dst_merged,
+                    &table,
+                    &out_headers,
+                    &data_rows,
+                    truncate,
+                )
+                .await?
+            }
+            "bigquery" => {
+                connectors::bigquery::write_rows(
+                    &dst_merged,
+                    &table,
+                    &out_headers,
+                    &data_rows,
+                    truncate,
+                )
+                .await?
+            }
+            _ => {
+                connectors::postgres::write_rows(
+                    &dst_merged,
+                    &table,
+                    &out_headers,
+                    &data_rows,
+                    truncate,
+                )
+                .await?
+            }
+        };
+        steps.push(format!("{} : {n} ligne(s) écrite(s)", label_of(node)));
+        return Ok(n);
+    }
+    if dst_type == "mongodb" {
+        let database = required_str(cfg.get("database"), "database cible")
+            .or_else(|_| {
+                dst_merged
+                    .get("database")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string)
+                    .ok_or_else(|| AppError::BadRequest("database cible requise".into()))
+            })?;
+        let collection = required_str(cfg.get("collection"), "collection cible")?;
+        let n = connectors::mongodb::write_rows(
+            &dst_merged,
+            &database,
+            &collection,
+            &out_headers,
+            &data_rows,
+        )
+        .await?;
+        steps.push(format!("{} : {n} ligne(s) écrite(s)", label_of(node)));
+        return Ok(n);
+    }
+    if dst_type == "redis" {
+        let operation = cfg
+            .get("redis_operation")
+            .or_else(|| cfg.get("operation"))
+            .and_then(Value::as_str)
+            .unwrap_or("set");
+        let key = required_str(cfg.get("key"), "key Redis")?;
+        let n = connectors::redis_conn::write_rows(
+            &dst_merged,
+            operation,
+            &key,
+            &out_headers,
+            &data_rows,
+        )
+        .await?;
+        steps.push(format!("{} : {n} ligne(s) écrite(s)", label_of(node)));
+        return Ok(n);
+    }
+    if dst_type == "elasticsearch" {
+        let index = required_str(cfg.get("index"), "index ES")?;
+        let truncate = cfg
+            .get("truncate")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let n = connectors::elasticsearch::write_rows(
+            &dst_merged,
+            &index,
+            &out_headers,
+            &data_rows,
+            truncate,
+        )
+        .await?;
+        steps.push(format!("{} : {n} ligne(s) écrite(s)", label_of(node)));
+        return Ok(n);
+    }
+    if dst_type == "opensearch" {
+        let index = required_str(cfg.get("index"), "index OpenSearch")?;
+        let truncate = cfg
+            .get("truncate")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let n = connectors::opensearch::write_rows(
+            &dst_merged,
+            &index,
+            &out_headers,
+            &data_rows,
+            truncate,
+        )
+        .await?;
+        steps.push(format!("{} : {n} ligne(s) écrite(s)", label_of(node)));
+        return Ok(n);
+    }
+    if dst_type == "http" {
+        let path = required_str(cfg.get("path"), "path HTTP cible")?;
+        let method = cfg
+            .get("method")
+            .and_then(Value::as_str)
+            .unwrap_or("POST");
+        let n = connectors::http::write_rows(
+            &dst_merged,
+            method,
+            &path,
+            &out_headers,
+            &data_rows,
+        )
+        .await?;
+        steps.push(format!("{} : {n} ligne(s) écrite(s)", label_of(node)));
+        return Ok(n);
+    }
+    if dst_type == "graphql" {
+        let mutation = required_str(cfg.get("query").or_else(|| cfg.get("mutation")), "mutation GraphQL")?;
+        let n = connectors::graphql_conn::write_rows(
+            &dst_merged,
+            &mutation,
+            &out_headers,
+            &data_rows,
+        )
+        .await?;
+        steps.push(format!("{} : {n} ligne(s) écrite(s)", label_of(node)));
+        return Ok(n);
+    }
+    if dst_type == "kafka" {
+        let topic = cfg
+            .get("topic")
+            .or_else(|| cfg.get("table"))
+            .and_then(Value::as_str);
+        let mut merged = dst_merged.clone();
+        if let Some(obj) = merged.as_object_mut() {
+            for key in [
+                "eos_mode",
+                "dedupe_ttl_secs",
+                "idempotent_key_field",
+                "transactional_id",
+            ] {
+                if let Some(v) = cfg.get(key) {
+                    obj.insert(key.into(), v.clone());
+                }
+            }
+        }
+        let n = connectors::kafka::write_rows(
+            &merged,
+            topic,
+            &out_headers,
+            &data_rows,
+        )
+        .await?;
+        steps.push(format!("{} : {n} ligne(s) écrite(s)", label_of(node)));
+        return Ok(n);
+    }
+    if dst_type == "rabbitmq" {
+        let queue = cfg
+            .get("queue")
+            .or_else(|| cfg.get("routing_key"))
+            .or_else(|| cfg.get("table"))
+            .and_then(Value::as_str);
+        let n = connectors::rabbitmq::write_rows(
+            &dst_merged,
+            queue,
+            &out_headers,
+            &data_rows,
+        )
+        .await?;
+        steps.push(format!("{} : {n} ligne(s) écrite(s)", label_of(node)));
+        return Ok(n);
+    }
+    if dst_type == "cassandra" {
+        let table = cfg.get("table").and_then(Value::as_str);
+        let n = connectors::cassandra::write_rows(
+            &dst_merged,
+            table,
+            &out_headers,
+            &data_rows,
+        )
+        .await?;
+        steps.push(format!("{} : {n} ligne(s) écrite(s)", label_of(node)));
+        return Ok(n);
+    }
+    if dst_type == "neo4j" {
+        let cypher = cfg.get("query").and_then(Value::as_str);
+        let n = connectors::neo4j::write_rows(
+            &dst_merged,
+            cypher,
+            &out_headers,
+            &data_rows,
+        )
+        .await?;
+        steps.push(format!("{} : {n} ligne(s) écrite(s)", label_of(node)));
+        return Ok(n);
+    }
+    if dst_type == "dynamodb" {
+        let table = cfg.get("table").and_then(Value::as_str);
+        let n = connectors::dynamodb::write_rows(
+            &dst_merged,
+            table,
+            &out_headers,
+            &data_rows,
+        )
+        .await?;
+        steps.push(format!("{} : {n} ligne(s) écrite(s)", label_of(node)));
+        return Ok(n);
+    }
+    if dst_type == "gremlin" {
+        let script = cfg.get("query").and_then(Value::as_str);
+        let n = connectors::gremlin::write_rows(
+            &dst_merged,
+            script,
+            &out_headers,
+            &data_rows,
+        )
+        .await?;
+        steps.push(format!("{} : {n} ligne(s) écrite(s)", label_of(node)));
+        return Ok(n);
+    }
+    if dst_type == "redshift" {
+        let table = required_str(cfg.get("table"), "table Redshift")?;
+        let truncate = cfg
+            .get("truncate")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        // mode=copy : COPY FROM S3 (s3_path / iam_role dans config connexion ou nœud)
+        let mut merged = dst_merged.clone();
+        if let Some(obj) = merged.as_object_mut() {
+            for key in ["mode", "redshift_mode", "s3_path", "iam_role", "unload_path"] {
+                if let Some(v) = cfg.get(key) {
+                    obj.insert(key.into(), v.clone());
+                }
+            }
+        }
+        let n = connectors::redshift::write_rows(
+            &merged,
+            &table,
+            &out_headers,
+            &data_rows,
+            truncate,
+        )
+        .await?;
+        steps.push(format!("{} : {n} ligne(s) écrite(s)", label_of(node)));
+        return Ok(n);
+    }
+    if dst_type == "athena" {
+        let table = required_str(cfg.get("table"), "table Athena CTAS")?;
+        let mut merged = dst_merged.clone();
+        if let Some(obj) = merged.as_object_mut() {
+            for key in ["staging_s3", "ctas_location", "ctas_select", "output_location", "s3_output", "database"] {
+                if let Some(v) = cfg.get(key) {
+                    obj.insert(key.into(), v.clone());
+                }
+            }
+        }
+        let n = connectors::athena::write_ctas(&merged, &table, &out_headers, &data_rows).await?;
+        steps.push(format!("{} : CTAS {n} ligne(s)", label_of(node)));
+        return Ok(n);
+    }
+    if dst_type == "databricks" {
+        let table = cfg.get("table").and_then(Value::as_str);
+        let n = connectors::databricks::write_rows(
+            &dst_merged,
+            table,
+            &out_headers,
+            &data_rows,
+        )
+        .await?;
+        steps.push(format!("{} : {n} ligne(s) écrite(s)", label_of(node)));
+        return Ok(n);
+    }
+    if dst_type == "salesforce" {
+        let object = cfg.get("object").or_else(|| cfg.get("table")).and_then(Value::as_str);
+        let mut merged = dst_merged.clone();
+        if let Some(obj) = merged.as_object_mut() {
+            for key in ["mode", "api_mode", "bulk_operation"] {
+                if let Some(v) = cfg.get(key) {
+                    obj.insert(key.into(), v.clone());
+                }
+            }
+        }
+        let n = connectors::salesforce::write_rows(
+            &merged,
+            object,
+            &out_headers,
+            &data_rows,
+        )
+        .await?;
+        steps.push(format!("{} : {n} ligne(s) écrite(s)", label_of(node)));
+        return Ok(n);
+    }
+    if dst_type == "hubspot" {
+        let object = cfg.get("object").or_else(|| cfg.get("table")).and_then(Value::as_str);
+        let mut merged = dst_merged.clone();
+        if let Some(obj) = merged.as_object_mut() {
+            for key in ["mode", "api_mode", "id_property"] {
+                if let Some(v) = cfg.get(key) {
+                    obj.insert(key.into(), v.clone());
+                }
+            }
+        }
+        let n = connectors::hubspot::write_rows(
+            &merged,
+            object,
+            &out_headers,
+            &data_rows,
+        )
+        .await?;
+        steps.push(format!("{} : {n} ligne(s) écrite(s)", label_of(node)));
+        return Ok(n);
+    }
+    if dst_type == "slack" {
+        let channel = cfg.get("channel").or_else(|| cfg.get("table")).and_then(Value::as_str);
+        let n = connectors::slack::write_rows(
+            &dst_merged,
+            channel,
+            &out_headers,
+            &data_rows,
+        )
+        .await?;
+        steps.push(format!("{} : {n} ligne(s) écrite(s)", label_of(node)));
+        return Ok(n);
+    }
+    if dst_type == "azure_sql" {
+        let table = required_str(cfg.get("table"), "table Azure SQL")?;
+        let truncate = cfg
+            .get("truncate")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let n = connectors::azure_sql::write_rows(
+            &dst_merged,
+            &table,
+            &out_headers,
+            &data_rows,
+            truncate,
+        )
+        .await?;
+        steps.push(format!("{} : {n} ligne(s) écrite(s)", label_of(node)));
+        return Ok(n);
+    }
+    if dst_type == "smtp" {
+        let mut merged = dst_merged.clone();
+        if let Some(obj) = merged.as_object_mut() {
+            for key in ["from", "to", "subject", "body_mode"] {
+                if let Some(v) = cfg.get(key) {
+                    obj.insert(key.into(), v.clone());
+                }
+            }
+        }
+        let n = connectors::smtp_mail::write_rows(&merged, &out_headers, &data_rows).await?;
+        steps.push(format!("{} : email {n} ligne(s)", label_of(node)));
+        return Ok(n);
+    }
+
+    let target_path = required_str(cfg.get("path"), "chemin cible")?;
+    let target_format = cfg.get("format").and_then(Value::as_str).unwrap_or("csv");
+    let target_seps = separators(cfg);
+    let target_opts = crate::tabular::TabularOpts::from_config(cfg);
+
+    let mut out_rows: Vec<Vec<String>> = Vec::with_capacity(data_rows.len() + 1);
+    out_rows.push(out_headers.clone());
+    out_rows.extend(data_rows);
+
+    let fmt_lc = target_format.to_ascii_lowercase();
+    if matches!(fmt_lc.as_str(), "delta" | "iceberg") {
+        let n = connectors::lakehouse::write_append(
+            &dst_type,
+            &dst_merged,
+            &target_path,
+            &fmt_lc,
+            &out_rows,
+        )
+        .await?;
+        steps.push(format!("{} : lakehouse append {n} ligne(s)", label_of(node)));
+        return Ok(n);
+    }
+
+    let out_bytes =
+        crate::tabular::encode_tabular(&out_rows, target_format, &target_seps, &target_opts)?;
     connectors::write_file(&dst_type, &dst_merged, &target_path, &out_bytes).await?;
     let n = input.rows.len();
     steps.push(format!("{} : {n} ligne(s) écrite(s)", label_of(node)));
@@ -1614,12 +2513,6 @@ fn sep_char(name: &str) -> char {
     }
 }
 
-fn column_sep(seps: &[String]) -> char {
-    seps.iter()
-        .find(|s| s.as_str() != "newline")
-        .map(|s| sep_char(s))
-        .unwrap_or(',')
-}
 
 fn parse_mappings(value: Option<&Value>) -> Vec<(String, String)> {
     let Some(arr) = value.and_then(Value::as_array) else {
@@ -1637,206 +2530,6 @@ fn parse_mappings(value: Option<&Value>) -> Vec<(String, String)> {
         .collect()
 }
 
-fn parse_tabular(
-    bytes: &[u8],
-    format: &str,
-    seps: &[String],
-) -> Result<Vec<Vec<String>>, AppError> {
-    let text = String::from_utf8_lossy(bytes);
-    match format {
-        "csv" | "raw" => {
-            let col = if format == "csv" {
-                seps.iter()
-                    .find(|s| s.as_str() != "newline")
-                    .map(|s| sep_char(s))
-                    .unwrap_or(',')
-            } else {
-                column_sep(seps)
-            };
-            let rows: Vec<Vec<String>> = text
-                .lines()
-                .filter(|line| !line.trim().is_empty())
-                .map(|line| {
-                    line.split(col)
-                        .map(|c| c.trim().trim_matches('"').to_string())
-                        .collect()
-                })
-                .collect();
-            Ok(rows)
-        }
-        "json" => parse_json_tabular(&text),
-        "jsonl" => parse_jsonl_tabular(&text),
-        other => Err(AppError::BadRequest(format!(
-            "format non supporté pour l’exécution : {other}"
-        ))),
-    }
-}
-
-fn value_cell(v: &Value) -> String {
-    match v {
-        Value::Null => String::new(),
-        Value::Bool(b) => b.to_string(),
-        Value::Number(n) => n.to_string(),
-        Value::String(s) => s.clone(),
-        other => other.to_string(),
-    }
-}
-
-fn objects_to_tabular(objs: &[serde_json::Map<String, Value>]) -> Vec<Vec<String>> {
-    let mut headers = Vec::new();
-    for obj in objs {
-        for k in obj.keys() {
-            if !headers.iter().any(|h| h == k) {
-                headers.push(k.clone());
-            }
-        }
-    }
-    let mut rows = Vec::with_capacity(objs.len() + 1);
-    rows.push(headers.clone());
-    for obj in objs {
-        rows.push(
-            headers
-                .iter()
-                .map(|h| obj.get(h).map(value_cell).unwrap_or_default())
-                .collect(),
-        );
-    }
-    rows
-}
-
-fn parse_json_tabular(text: &str) -> Result<Vec<Vec<String>>, AppError> {
-    let trimmed = text.trim();
-    if trimmed.is_empty() {
-        return Ok(Vec::new());
-    }
-    let parsed: Value = serde_json::from_str(trimmed)
-        .map_err(|e| AppError::BadRequest(format!("JSON invalide : {e}")))?;
-    let objs: Vec<serde_json::Map<String, Value>> = match parsed {
-        Value::Array(arr) => {
-            let mut out = Vec::with_capacity(arr.len());
-            for (i, item) in arr.into_iter().enumerate() {
-                match item {
-                    Value::Object(map) => out.push(map),
-                    other => {
-                        return Err(AppError::BadRequest(format!(
-                            "JSON : élément {i} n’est pas un objet ({other})"
-                        )))
-                    }
-                }
-            }
-            out
-        }
-        Value::Object(map) => vec![map],
-        other => {
-            return Err(AppError::BadRequest(format!(
-                "JSON : attendu array/objet, reçu {other}"
-            )))
-        }
-    };
-    Ok(objects_to_tabular(&objs))
-}
-
-fn parse_jsonl_tabular(text: &str) -> Result<Vec<Vec<String>>, AppError> {
-    let mut objs = Vec::new();
-    for (i, line) in text.lines().enumerate() {
-        let line = line.trim();
-        if line.is_empty() {
-            continue;
-        }
-        let parsed: Value = serde_json::from_str(line)
-            .map_err(|e| AppError::BadRequest(format!("JSONL ligne {} : {e}", i + 1)))?;
-        match parsed {
-            Value::Object(map) => objs.push(map),
-            other => {
-                return Err(AppError::BadRequest(format!(
-                    "JSONL ligne {} : attendu un objet ({other})",
-                    i + 1
-                )))
-            }
-        }
-    }
-    Ok(objects_to_tabular(&objs))
-}
-
-fn encode_tabular(
-    rows: &[Vec<String>],
-    format: &str,
-    seps: &[String],
-) -> Result<Vec<u8>, AppError> {
-    match format {
-        "csv" | "raw" => {
-            let col = if format == "csv" {
-                seps.iter()
-                    .find(|s| s.as_str() != "newline")
-                    .map(|s| sep_char(s))
-                    .unwrap_or(',')
-            } else {
-                column_sep(seps)
-            };
-            let mut out = String::new();
-            for (i, row) in rows.iter().enumerate() {
-                if i > 0 {
-                    out.push('\n');
-                }
-                for (j, cell) in row.iter().enumerate() {
-                    if j > 0 {
-                        out.push(col);
-                    }
-                    if cell.contains(col) || cell.contains('"') || cell.contains('\n') {
-                        out.push('"');
-                        out.push_str(&cell.replace('"', "\"\""));
-                        out.push('"');
-                    } else {
-                        out.push_str(cell);
-                    }
-                }
-            }
-            if !out.is_empty() {
-                out.push('\n');
-            }
-            Ok(out.into_bytes())
-        }
-        "json" => {
-            if rows.is_empty() {
-                return Ok(b"[]\n".to_vec());
-            }
-            let headers = &rows[0];
-            let mut arr = Vec::with_capacity(rows.len().saturating_sub(1));
-            for row in rows.iter().skip(1) {
-                let mut map = serde_json::Map::new();
-                for (i, h) in headers.iter().enumerate() {
-                    map.insert(h.clone(), Value::String(row.get(i).cloned().unwrap_or_default()));
-                }
-                arr.push(Value::Object(map));
-            }
-            let mut bytes = serde_json::to_vec_pretty(&Value::Array(arr))
-                .map_err(|e| AppError::BadRequest(format!("encode JSON : {e}")))?;
-            bytes.push(b'\n');
-            Ok(bytes)
-        }
-        "jsonl" => {
-            if rows.is_empty() {
-                return Ok(Vec::new());
-            }
-            let headers = &rows[0];
-            let mut out = String::new();
-            for row in rows.iter().skip(1) {
-                let mut map = serde_json::Map::new();
-                for (i, h) in headers.iter().enumerate() {
-                    map.insert(h.clone(), Value::String(row.get(i).cloned().unwrap_or_default()));
-                }
-                let line = serde_json::to_string(&Value::Object(map))
-                    .map_err(|e| AppError::BadRequest(format!("encode JSONL : {e}")))?;
-                out.push_str(&line);
-                out.push('\n');
-            }
-            Ok(out.into_bytes())
-        }
-        other => Err(AppError::BadRequest(format!(
-            "format cible non supporté : {other}"
-        ))),
-    }
-}
 
 #[cfg(test)]
 mod tests {
@@ -1908,11 +2601,74 @@ mod tests {
 
     #[test]
     fn json_roundtrip_headers() {
+        use crate::tabular::{encode_tabular, parse_tabular, TabularOpts};
         let raw = br#"[{"a":"1","b":"2"},{"a":"3","b":"4"}]"#;
-        let rows = parse_tabular(raw, "json", &[]).unwrap();
+        let rows = parse_tabular(raw, "json", &[], &TabularOpts::default()).unwrap();
         assert_eq!(rows[0], vec!["a", "b"]);
-        let encoded = encode_tabular(&rows, "jsonl", &[]).unwrap();
+        let encoded = encode_tabular(&rows, "jsonl", &[], &TabularOpts::default()).unwrap();
         let text = String::from_utf8(encoded).unwrap();
         assert!(text.lines().count() >= 2);
+    }
+
+    #[test]
+    fn sheets_from_config_prefers_sheets_array() {
+        let cfg = json!({
+            "sheet": "ignored",
+            "sheets": ["clients", "commandes", "  ", "produits"]
+        });
+        assert_eq!(
+            sheets_from_config(&cfg),
+            vec!["clients", "commandes", "produits"]
+        );
+    }
+
+    #[test]
+    fn sheets_from_config_falls_back_to_sheet() {
+        let cfg = json!({ "sheet": "  Feuille1  " });
+        assert_eq!(sheets_from_config(&cfg), vec!["Feuille1"]);
+        assert!(sheets_from_config(&json!({})).is_empty());
+    }
+
+    #[test]
+    fn xlsx_multi_sheet_ports_logic() {
+        use crate::tabular::{parse_tabular, TabularOpts, list_xlsx_sheets};
+        use rust_xlsxwriter::Workbook;
+
+        let mut wb = Workbook::new();
+        let a = wb.add_worksheet();
+        a.set_name("A").unwrap();
+        a.write(0, 0, "x").unwrap();
+        a.write(1, 0, "1").unwrap();
+        let b = wb.add_worksheet();
+        b.set_name("B").unwrap();
+        b.write(0, 0, "y").unwrap();
+        b.write(1, 0, "2").unwrap();
+        let bytes = wb.save_to_buffer().unwrap();
+
+        let sheets = list_xlsx_sheets(&bytes).unwrap();
+        assert_eq!(sheets.len(), 2);
+
+        // Mimic runner multi-out: one table per sheet_i
+        let mut ports = Vec::new();
+        for (i, name) in sheets.iter().enumerate() {
+            let rows = parse_tabular(
+                &bytes,
+                "xlsx",
+                &[],
+                &TabularOpts {
+                    sheet: Some(name.clone()),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            let table = rows_to_table(rows, "mem.xlsx").unwrap();
+            ports.push((format!("sheet_{i}"), table));
+        }
+        assert_eq!(ports[0].0, "sheet_0");
+        assert_eq!(ports[1].0, "sheet_1");
+        assert_eq!(ports[0].1.headers, vec!["x"]);
+        assert_eq!(ports[1].1.headers, vec!["y"]);
+        assert_eq!(ports[0].1.rows[0], vec!["1"]);
+        assert_eq!(ports[1].1.rows[0], vec!["2"]);
     }
 }

@@ -69,21 +69,21 @@ les lignes (voir §3).
 
 ### 3.1 Déjà livrés
 
-`csv` · `json` · `jsonl` · `raw` (texte)
+`csv` · `tsv` · `json` · `jsonl` · `raw` · `xlsx` · `xls` · `ods` · `xml` · `yaml` · `toml` · `ini` · `md` · `fixed` · `html` · `parquet` (file/ftp/sftp, FT-22 v2)
 
 ### 3.2 Texte / semi-structuré
 
 | Format | S/C | Notes |
 |--------|-----|-------|
-| `tsv` | S/C | CSV tab |
+| `tsv` | S/C | Livré (FT-22 v2) |
 | `psv` / `dsv` | S/C | Pipe / délimiteur custom (souvent = csv + sep) |
-| `fixed` / `fwf` | S/C | Largeur fixe |
-| `xml` | S/C | + XPath « row » |
-| `html` | S | Tables HTML |
-| `yaml` | S/C | |
-| `toml` | S/C | |
-| `ini` / `properties` | S/C | |
-| `md` (tables) | S/C | |
+| `fixed` / `fwf` | S/C | Livré (`fixed`, `fixed_widths`) |
+| `xml` | S/C | Livré (FT-22) : `xml_row_tag` ; XPath plus tard |
+| `html` | S | Livré lecture tables (`html_table_index`) |
+| `yaml` | S/C | Livré (FT-22 v2) |
+| `toml` | S/C | Livré (FT-22 v2) — écriture `items = [{…}]` |
+| `ini` / `properties` | S/C | Livré `ini` (FT-22 v2) |
+| `md` (tables) | S/C | Livré 1ʳᵉ table GFM |
 | `rss` / `atom` | S | Feeds |
 | `edi` / `edifact` / `x12` | S/C | B2B (lourd) |
 | `hl7` / `fhir_json` | S/C | Santé |
@@ -93,18 +93,18 @@ les lignes (voir §3).
 
 | Format | S/C | Notes |
 |--------|-----|-------|
-| `xlsx` | S/C | Standard |
-| `xls` | S/(C) | Legacy |
+| `xlsx` | S/C | Livré (FT-22) : `sheet` / multi-ports |
+| `xls` | S/(C) | Livré lecture (calamine) |
 | `xlsm` | S | Macros — prudence sécu |
-| `ods` | S/C | OpenDocument |
+| `ods` | S/C | Livré lecture (calamine) |
 | `numbers` | S | Apple — rare |
 
 ### 3.4 Analytique / colonnes
 
 | Format | S/C | Notes |
 |--------|-----|-------|
-| `parquet` | S/C | |
-| `avro` | S/C | |
+| `parquet` | S/C | Livré (FT-22) : colonnes stringifiées |
+| `avro` | S/C | Livré v0 (FT-44) |
 | `orc` | S/C | |
 | `feather` / `arrow_ipc` | S/C | |
 | `delta` | S/C | Table + log (besoin FS compatible) |
@@ -130,7 +130,7 @@ les lignes (voir §3).
 
 | Format | S | C | Notes |
 |--------|---|---|-------|
-| `pdf` | OCR hors scope | **générateur** | Template + données |
+| `pdf` | OCR hors scope | **générateur** | Livré v0 cible (FT-50) ; Source OCR hors scope |
 | `docx` | extract limité | générateur | |
 | `rtf` / `odt` | | générateur | |
 | `html_report` | | générateur | |
@@ -146,10 +146,10 @@ les lignes (voir §3).
 
 | Connecteur | S/C | Notes |
 |------------|-----|-------|
-| **postgresql** | S/C | Priorité archive / produit |
-| **mysql** / **mariadb** | S/C | |
-| **sqlite** | S/C | Fichier embarqué |
-| **sqlserver** / **azure_sql** / **azure_sql_mi** | S/C | |
+| **postgresql** | S/C | Livré v0 (FT-27) : table/query + INSERT |
+| **mysql** / **mariadb** | S/C | Livré v0 `mysql` (FT-29) ; MariaDB via même type |
+| **sqlite** | S/C | Livré v0 (FT-29) : fichier DB |
+| **sqlserver** / **azure_sql** / **azure_sql_mi** | S/C | Livré v0 `sqlserver` (FT-31) ; Azure SQL wire via même type |
 | **oracle** | S/C | |
 | **db2** | S/C | |
 | **sap_hana** | S/C | |
@@ -161,7 +161,7 @@ les lignes (voir §3).
 | **tidb** | S/C | MySQL-wire |
 | **singlestore** | S/C | |
 | **clickhouse** | S/C | OLAP |
-| **duckdb** | S/C | Analytique local |
+| **duckdb** | S/C | Livré v0 (FT-31) : fichier DB local |
 | **crate** | S/C | |
 | **access** (MDB/ACCDB) | S/C | Via ODBC souvent |
 | **informix** | S/C | |
@@ -183,20 +183,20 @@ pre/post SQL, CDC (wal/binlog) en évolution.
 
 | Connecteur | S/C | Notes |
 |------------|-----|-------|
-| **mongodb** / **mongodb_atlas** | S/C | |
+| **mongodb** / **mongodb_atlas** | S/C | Livré v0 (FT-28) : find + insert_many |
 | **cosmosdb_nosql** / **cosmosdb_mongo** | S/C | Azure |
-| **cassandra** | S/C | |
+| **cassandra** | S/C | Livré v0 (FT-49) : CQL SELECT/INSERT |
 | **couchbase** | S | |
 | **couchdb** | S/C | |
 | **dynamodb** | S/C | |
 | **firestore** / **firebase** | S/C | |
-| **redis** | S/C | Cache / structures |
+| **redis** | S/C | Livré v0 (FT-28) : keys/hgetall/lrange/get + set/rpush |
 | **redis_streams** | S/C | Aussi messaging |
 | **memcached** | S/C | |
-| **elasticsearch** / **opensearch** | S/C | |
+| **elasticsearch** / **opensearch** | S/C | Livré v0 ES (FT-28) ; OpenSearch FT-49 (miroir) |
 | **solr** | S/C | |
 | **azure_cognitive_search** | C | Index sink |
-| **neo4j** | S/C | Graphe |
+| **neo4j** | S/C | Livré v0 (FT-49) : Cypher read gate + UNWIND write |
 | **amazon_neptune** | S/C | |
 | **hbase** | S | |
 | **influxdb** / **timescaledb** / **questdb** | S/C | Time-series |
@@ -225,16 +225,16 @@ pre/post SQL, CDC (wal/binlog) en évolution.
 
 | Connecteur | S/C | Notes |
 |------------|-----|-------|
-| **http** / **rest** | S/C | GET/POST/PUT/PATCH/DELETE |
-| **graphql** | S/C | |
+| **http** / **rest** | S/C | Livré v0 `http` (FT-30) : GET + POST/PUT/PATCH JSON |
+| **graphql** | S/C | Livré v0 (FT-47) ; introspection + subscription WS (FT-55) |
 | **grpc** | S/C | |
 | **odata** | S | ADF Generic OData |
 | **soap** / **wsdl** | S/C | Legacy entreprise |
 | **webhook** (inbound) | S | Déclencheur + payload |
 | **webhook_outbound** | C | Push HTTP |
 | **openapi** (généré) | S/C | Builder depuis spec |
-| **graphql_introspection** | S | |
-| **graphql_subscription** | S | Temps réel |
+| **graphql_introspection** | S | Livré v0 via connecteur `graphql` (FT-55) |
+| **graphql_subscription** | S | Livré v0 graphql-ws (FT-55) |
 | **sse** / **websocket** | S | Streams |
 | **graphql** | | |
 | **json_rpc** | S/C | |
@@ -251,10 +251,10 @@ mTLS, AWS SigV4, Azure AD, Google service account, JWT signed.
 
 | Connecteur | S/C | Notes |
 |------------|-----|-------|
-| **kafka** | S/C | |
+| **kafka** | S/C | Livré v0 (FT-48) : poll / produce |
 | **redpanda** | S/C | Kafka API |
 | **pulsar** | S/C | |
-| **rabbitmq** / **amqp** | S/C | |
+| **rabbitmq** / **amqp** | S/C | Livré v0 (FT-48) : consume / publish |
 | **activemq** | S/C | |
 | **ibm_mq** | S/C | |
 | **azure_service_bus** | S/C | |
@@ -389,12 +389,15 @@ PagerDuty · Opsgenie
 
 | Zone | État actuel | Prochaine logique produit |
 |------|-------------|---------------------------|
-| Fichier file/ftp/sftp | Livré | + formats (xlsx, xml…) + S3/GCS |
-| SQL | Pas encore connecteur data | PostgreSQL puis MySQL/SQLite |
-| HTTP/REST | Pas encore | REST générique + webhook |
-| PDF | — | Cible générateur |
-| SaaS | — | Presets REST ou connecteurs un par un |
-| Messaging | — | Plus tard (Kafka/Rabbit) |
+| Fichier file/ftp/sftp/s3/gcs/azure_blob | + Delta time-travel FT-83 | — |
+| SQL / warehouses | + Azure SQL FT-79 | — |
+| NoSQL | DynamoDB/Gremlin FT-57 | — |
+| HTTP/REST + SaaS | + SF CDC + Sheets preset FT-82/84 | — |
+| Email | IMAP/SMTP FT-80/81 | — |
+| GraphQL | FT-47 + FT-55 | — |
+| Webhook / Ops | Alertes + drift/rétention FT-76/77 | — |
+| Schedule | FT-38/46/54 | — |
+| Messaging | Kafka EOS + Registry UI FT-72/73 | — |
 
 Archive MVP historique : REST, PostgreSQL, MySQL, MongoDB, SQLite, CSV/Excel/JSON/XML
 puis S3, Snowflake, BigQuery, Email, scraping, Kafka…

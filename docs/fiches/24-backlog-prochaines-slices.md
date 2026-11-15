@@ -25,6 +25,63 @@ shell, pour prioriser sans perdre les fils (UX, runtime, campagne, **Rust**).
 | Runtime Rust DSL (filtre + script Wasmtime) | FT-25 |
 | Campagne socle | FT-15 (coches vertes) |
 | P4 polish (CM6 py/expr, publish/versions, wire helpers) | FT-04, FT-08, FT-24 |
+| SQL PG + MySQL + SQLite | FT-27, FT-29 |
+| NoSQL Mongo + Redis + ES | FT-28 |
+| HTTP / REST générique | FT-30 |
+| SQL Server + DuckDB | FT-31 |
+| S3 / MinIO | FT-32 |
+| HTTP OAuth2 client_credentials | FT-33 |
+| Webhook inbound | FT-34 |
+| Oracle (feature Instant Client) | FT-35 |
+| Durcir triggers + smokes | FT-36 |
+| GCS | FT-37 |
+| CRON / schedules | FT-38 |
+| HTTP pagination | FT-39 |
+| OAuth auth code + PKCE | FT-40 |
+| Presets SaaS REST | FT-41 |
+| Snowflake + BigQuery | FT-42 |
+| Confiance / smokes | FT-43 |
+| Format Avro | FT-44 |
+| Webhook HMAC + replay | FT-45 |
+| Ops schedules | FT-46 |
+| GraphQL | FT-47 |
+| Kafka + RabbitMQ | FT-48 |
+| OpenSearch + Cassandra + Neo4j | FT-49 |
+| PDF cible | FT-50 |
+| Confiance campagne suite | FT-51 |
+| Schema Registry + Avro wire | FT-52 |
+| Webhook HMAC multi-algo + journal Ops | FT-53 |
+| Ops schedules calendrier | FT-54 |
+| GraphQL introspection + subscriptions | FT-55 |
+| Messaging at-least-once (Kafka / Rabbit) | FT-56 |
+| DynamoDB + Gremlin | FT-57 |
+| PDF templates | FT-58 |
+| Redshift | FT-59 |
+| Databricks SQL | FT-60 |
+| Athena Source | FT-61 |
+| Delta + Iceberg | FT-62 |
+| Salesforce + HubSpot | FT-63 |
+| Slack | FT-64 |
+| Smokes campagne helper | FT-65 |
+| Redshift UNLOAD/COPY | FT-66 |
+| Athena CTAS | FT-67 |
+| Databricks Unity Catalog | FT-68 |
+| Salesforce Bulk 2.0 | FT-69 |
+| HubSpot batch | FT-70 |
+| Slack Events inbound | FT-71 |
+| Kafka EOS dedupe | FT-72 |
+| Schema Registry Ops UI | FT-73 |
+| Delta/Iceberg log multi-parquet | FT-74 |
+| Campagne formats familles | FT-75 |
+| Alertes Ops | FT-76 |
+| Schema drift + rétention | FT-77 |
+| Azure Blob | FT-78 |
+| Azure SQL | FT-79 |
+| IMAP Source | FT-80 |
+| SMTP Cible | FT-81 |
+| Google Sheets preset | FT-82 |
+| Delta/Iceberg time-travel | FT-83 |
+| Salesforce CDC getUpdated | FT-84 |
 
 ## À faire — priorités proposées
 

@@ -152,7 +152,28 @@ export type PermissionGrant = {
 	can_write: boolean;
 };
 
-export type ConnectionType = 'ftp' | 'sftp' | 'file';
+export type ConnectionType =
+	| 'ftp'
+	| 'sftp'
+	| 'file'
+	| 's3'
+	| 'gcs'
+	| 'postgresql'
+	| 'mysql'
+	| 'sqlite'
+	| 'sqlserver'
+	| 'duckdb'
+	| 'oracle'
+	| 'snowflake'
+	| 'bigquery'
+	| 'mongodb'
+	| 'redis'
+	| 'elasticsearch'
+	| 'http'
+	| 'azure_blob'
+	| 'azure_sql'
+	| 'imap'
+	| 'smtp';
 
 export type Connection = {
 	id: string;
@@ -166,6 +187,30 @@ export type Connection = {
 		allow_insecure_host_key?: boolean;
 		allow_plaintext?: boolean;
 		root_path?: string;
+		database?: string;
+		ssl?: string;
+		db?: number;
+		path?: string;
+		base_url?: string;
+		auth?: string;
+		test_path?: string;
+		api_key_header?: string;
+		token_url?: string;
+		client_id?: string;
+		scope?: string;
+		bucket?: string;
+		region?: string;
+		endpoint?: string;
+		force_path_style?: boolean;
+		service_name?: string;
+		sid?: string;
+		project_id?: string;
+		account?: string;
+		warehouse?: string;
+		schema?: string;
+		dataset?: string;
+		authorize_url?: string;
+		redirect_uri?: string;
 	};
 	has_credentials: boolean;
 	created_by: string | null;
@@ -204,7 +249,7 @@ export type ExecutionStatus =
 	| 'failed'
 	| 'cancelled';
 
-export type ExecutionTrigger = 'manual' | 'api' | 'schedule';
+export type ExecutionTrigger = 'manual' | 'api' | 'schedule' | 'webhook';
 
 export type RunAccepted = {
 	id: string;
@@ -230,12 +275,18 @@ export type ExecutionListResponse = {
 	next_cursor: string | null;
 };
 
+export type SchemaDrift = {
+	added: string[];
+	removed: string[];
+};
+
 export type ExecutionDetail = ExecutionListItem & {
 	environment_id: string;
 	rows_read: number;
 	rows_written: number;
 	params: Record<string, unknown>;
 	graph: FlowGraph;
+	schema_drift?: SchemaDrift | null;
 };
 
 export type ExecutionLogEvent = {
